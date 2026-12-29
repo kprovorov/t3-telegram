@@ -5,8 +5,8 @@ import Foundation
 
 // Pairs with a server and prints its live session list. Reads the link of `t3 pair` as the first line of its input, not as
 // an argument, which other programs could see. With `--allow-unencrypted` also over plain http to another machine, where
-// others on the network can read all of it. What it stores goes to a temporary folder, or to `--store <path>`. `check.mjs` runs it against a throwaway server; the lines after the first
-// are for that:
+// others on the network can read all of it. What it stores goes to a temporary folder, or to `--store <path>`. `check.mjs`
+// runs it against a throwaway server; the lines after the first are for that:
 //
 //   new <title>       starts a session in the first project, with the first model
 //   open <title>      loads a session into the store
@@ -90,7 +90,7 @@ actor Sessions {
         for (id, row) in rows {
             self.ids[row.shell.title] = id
             let old = self.shown[id]
-            if row.isDeleted, old?.isDeleted != true { say("session: \(row.shell.title) was deleted, draft: \(row.draft ?? "none")") }
+            if row.isGoneFromServer, old?.isGoneFromServer != true { say("session: \(row.shell.title) is gone from the server, draft: \(row.draft ?? "none")") }
             guard old?.shell.status != row.shell.status || old?.shell.title != row.shell.title else { continue }
             switch row.shell.status {
             case let .known(status): say("session: \(row.shell.title) [\(status.rawValue)]")
@@ -138,7 +138,7 @@ struct ChangeSession: RPCCall {
     static let tag = "orchestration.dispatchCommand"
 
     let type: String
-    let commandId = "command:\(UUID().uuidString)"
+    let commandId = CommandId("command:\(UUID().uuidString)")
     let threadId: ThreadId
 }
 

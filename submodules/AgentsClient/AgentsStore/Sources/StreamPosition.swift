@@ -22,7 +22,7 @@ struct StreamPosition: Codable, Hashable {
     var needsSnapshot: Bool { self.phase == .needsSnapshot }
 
     /// False also for an unnamed log, about which nothing is known.
-    func counts(in eventLogId: String?) -> Bool {
+    func isIn(eventLog eventLogId: String?) -> Bool {
         eventLogId != nil && eventLogId == self.eventLogId
     }
 

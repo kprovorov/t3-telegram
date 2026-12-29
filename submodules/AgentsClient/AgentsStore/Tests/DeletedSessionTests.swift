@@ -50,7 +50,7 @@ final class DeletedSessionTests: StoreTestCase {
         let restarted = try self.reopenStore()
         try await self.assertContent(of: [self.a, self.b], isStored: true, in: restarted)
         let again = try question(in: try await restarted.apply([.synchronized(eventLogId: nil, throughSequence: nil)], from: "laptop"))
-        XCTAssertEqual(again, check)
+        XCTAssertEqual(again.threads, check.threads)
         try await restarted.apply(try titles(["b"]), to: again)
         try await self.assertContent(of: [self.a], isStored: false, in: restarted)
     }
@@ -101,10 +101,9 @@ final class DeletedSessionTests: StoreTestCase {
         try await self.assertContent(of: [self.b], isStored: false, in: store)
     }
 
-    /// Between question and answer the server may have been restarted, or restored, or a session may be back.
+    /// A session may be back before the answer comes, or the server says in between that it counts anew.
     func testAnAnswerThatCameTooLateDeletesNothing() async throws {
         let events: [[ShellStreamItem]] = [
-            [.synchronized(eventLogId: "next", throughSequence: nil)],
             [.snapshot(try snapshot(of: [try shell("b")], at: 3, eventLogId: "restored"))],
             [.threadUpdated(sequence: 202, .known(.active), try shell("a"))],
         ]
@@ -117,8 +116,14 @@ final class DeletedSessionTests: StoreTestCase {
             try await store.removeServer("laptop")
         }
 
+        // The phone lost the connection. What answers now may be a server restored from a backup that does not have the session,
+        // and its list has not said so yet.
         let store = try await self.openListOfTwo()
         let check = try question(in: try await store.apply([.threadRemoved(sequence: 201, .known(.active), "a")], from: "laptop"))
+        _ = try await store.cursor(of: "laptop")
+        try await store.apply(try titles([]), to: check)
+        try await self.assertContent(of: [self.a], isStored: true, in: store)
+
         try await store.removeServer("laptop")
         do {
             try await store.apply(try titles([]), to: check)
@@ -169,10 +174,10 @@ final class DeletedSessionTests: StoreTestCase {
                 for store in [store, restarted] {
                     let row = try await store.sessions().current.first { $0.id == self.a }
                     XCTAssertEqual(row?.draft, "Unsent")
-                    XCTAssertEqual(row?.isDeleted, true)
+                    XCTAssertEqual(row?.isGoneFromServer, true)
                     XCTAssertEqual(row?.isUnread, false)
                     let other = try await store.sessions().current.first { $0.id == self.b }
-                    XCTAssertEqual(other?.isDeleted, false)
+                    XCTAssertEqual(other?.isGoneFromServer, false)
                 }
 
                 try await discard(restarted, self.a)
@@ -186,6 +191,29 @@ final class DeletedSessionTests: StoreTestCase {
                 try await restarted.removeServer("laptop")
             }
         }
+    }
+
+    /// A restored server does not know the session. That is no reason to delete it, nor to hide the draft in it.
+    func testADraftShowsAlsoIfTheServerNeverHeardOfItsSession() async throws {
+        let store = try await self.openListOfTwo()
+        try await store.setDraft("Unsent", for: self.a)
+        let restored: [ShellStreamItem] = [
+            .snapshot(try snapshot(of: [try shell("b")], at: 3, eventLogId: "restored")), .synchronized(eventLogId: nil, throughSequence: nil),
+        ]
+        try await store.apply(try titles([]), to: try question(in: try await store.apply(restored, from: "laptop")))
+        try await self.assertContent(of: [self.a], isStored: true, in: store)
+        let row = try await store.sessions().current.first { $0.id == self.a }
+        XCTAssertEqual(row?.draft, "Unsent")
+        XCTAssertEqual(row?.isGoneFromServer, true)
+
+        // Once the server has it again, it is a session like others.
+        let next = try await store.apply([.synchronized(eventLogId: nil, throughSequence: nil)], from: "laptop")
+        try await store.apply(try titles(["a"]), to: try question(in: next))
+        let listed = try await store.sessions().current.map(\.id)
+        XCTAssertEqual(listed, [self.b])
+
+        try await store.setDraft(nil, for: self.a)
+        try await self.assertContent(of: [self.a], isStored: true, in: store)
     }
 
     /// A question that a deleted session had open is nothing the user could still answer.

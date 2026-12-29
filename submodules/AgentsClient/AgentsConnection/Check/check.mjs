@@ -84,9 +84,11 @@ async function check() {
   const port = await freePort();
   server = await sandbox.startServer(port);
   sandbox.runT3("project", "add", "--base-dir", sandbox.base, "--title", "Sample project", sandbox.project);
+  const codes = [];
   const newLink = () => {
     const link = sandbox.runT3("pair", "--base-dir", sandbox.base, "--ttl", "5m").match(/https?:\/\/\S+#token=(\w+)/);
     if (link === null) throw new Error("`t3 pair` printed no pairing URL");
+    codes.push(link[1]);
     return link;
   };
   const link = newLink();
@@ -149,7 +151,7 @@ async function check() {
   await server.stop();
   server = await sandbox.startServer(port);
   phone.send("resume");
-  await phone.expect(["asked for 1 sessions that left the list: 0 exist", `session: ${later} was deleted, draft: Unsent`], {
+  await phone.expect(["asked for 1 sessions that left the list: 0 exist", `session: ${later} is gone from the server, draft: Unsent`], {
     never: "snapshot",
   });
   phone.send(`look ${later}`);
@@ -181,7 +183,7 @@ async function check() {
   }
   await phone.expect(["state: needsPairing"]);
 
-  if (clients.some((client) => client.lines.some((line) => line.includes(link[1])))) throw new Error("the code was printed");
+  if (clients.some((client) => client.lines.some((line) => codes.some((code) => line.includes(code))))) throw new Error("the code was printed");
 }
 
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => cleanUp().then(() => process.exit(1)));

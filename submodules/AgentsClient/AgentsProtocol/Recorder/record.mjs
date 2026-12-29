@@ -351,10 +351,8 @@ async function record(port) {
 
   // A session archived and one deleted: the list says the same of both, the titles do not.
   const leaving = await Connection.open("archive-and-delete.json", token);
-  const leavingStream = leaving.request("orchestration.subscribeShell", {
-    requestCompletionMarker: true,
-    acceptShellDeltas: true,
-  });
+  const listOptions = { requestCompletionMarker: true, acceptShellDeltas: true };
+  const leavingStream = leaving.request("orchestration.subscribeShell", listOptions);
   await leaving.item(leavingStream, "end of the snapshot", (item) => item.kind === "synchronized");
   const removed = [];
   for (const [title, type] of [["Archive me", "thread.archive"], ["Delete me", "thread.delete"]]) {
@@ -397,7 +395,7 @@ async function record(port) {
       interactionMode: "default",
     }),
   );
-  const followed = quiet.request("orchestration.subscribeShell", { requestCompletionMarker: true, acceptShellDeltas: true });
+  const followed = quiet.request("orchestration.subscribeShell", listOptions);
   const { snapshot: before } = await quiet.item(followed, "snapshot", (item) => item.kind === "snapshot");
   const child = before.threads.find((thread) => thread.title === "Subagent") ??
     (await quiet.item(followed, "subagent", (item) => item.thread?.title === "Subagent")).thread;
@@ -412,8 +410,7 @@ async function record(port) {
     const stream = quiet.request("orchestration.subscribeShell", {
       afterSequence: after,
       eventLogId: before.eventLogId,
-      requestCompletionMarker: true,
-      acceptShellDeltas: true,
+      ...listOptions,
     });
     const end = await quiet.item(stream, "end of the replay", (item) => item.kind === "synchronized");
     await quiet.interrupt(stream);

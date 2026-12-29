@@ -14,6 +14,8 @@ struct SessionList: Codable {
         /// Missing from the snapshot of another event log. That server may have been restored from a backup and never have
         /// heard of it, so not even its word that there is no such session proves a deletion.
         case unaccounted
+        /// It was `unaccounted`, and the server says that there is no such session.
+        case missing
         /// Deleted on the server, and here only for its draft.
         case deleted
     }
@@ -29,7 +31,10 @@ struct SessionList: Codable {
 
     var listed: [ThreadShell] { self.entries.values.filter { $0.place == .listed }.map(\.shell) }
 
-    var deleted: [ThreadShell] { self.entries.values.filter { $0.place == .deleted }.map(\.shell) }
+    /// The server has them no more, for whatever reason.
+    var goneFromServer: [ThreadShell] {
+        self.entries.values.filter { $0.place == .deleted || $0.place == .missing }.map(\.shell)
+    }
 
     func shell(_ id: ThreadId) -> ThreadShell? { self.entries[id.description]?.shell }
 
@@ -43,47 +48,46 @@ struct SessionList: Codable {
         self.entries[id.description]?.place = .deleted
     }
 
-    /// False if the position did not come from a snapshot yet, so that a new subscription is needed.
-    mutating func apply(_ items: [ShellStreamItem]) -> Bool {
+    mutating func apply(_ items: [ShellStreamItem]) -> Applied {
         for item in items { self.apply(item) }
-        return !self.position.needsSnapshot
+        return self.position.needsSnapshot ? .needsNewSubscription : .upToDate
     }
 
     // MARK: Which sessions still exist
 
-    /// The sessions to ask the server for, and the event log that the answer is about.
-    var unclear: (threads: [ThreadId], eventLogId: String)? {
-        guard let eventLogId = self.position.cursor?.eventLogId else { return nil }
-        let threads = self.entries.values.filter { $0.place == .gone || $0.place == .unaccounted }.map(\.shell.id)
-        return threads.isEmpty ? nil : (threads.sorted { $0.description < $1.description }, eventLogId)
+    /// The sessions to ask the server for.
+    var unclear: [ThreadId] {
+        self.entries.values.filter { [.gone, .unaccounted, .missing].contains($0.place) }.map(\.shell.id)
+            .sorted { $0.description < $1.description }
     }
 
-    /// Those that a server without them has deleted for certain.
-    func deleted(among threads: [ThreadId], missingFrom existing: Set<ThreadId>, in eventLogId: String) -> [ThreadId] {
-        // Another log may be the one of a restored server. The next `synchronized` asks again.
-        guard self.position.counts(in: eventLogId) else { return [] }
-        return threads.filter { id in
+    /// Takes in which of these sessions the server has.
+    ///
+    /// - Returns: Those that it has certainly deleted.
+    mutating func settle(_ threads: [ThreadId], existing: Set<ThreadId>) -> [ThreadId] {
+        threads.filter { id in
+            switch (self.entries[id.description]?.place, existing.contains(id)) {
+            case (.gone, true), (.unaccounted, true), (.missing, true):
+                self.entries[id.description]?.place = .kept
+                return false
             // `kept` too: an answer from before the deletion may come in after the news of it.
-            let place = self.entries[id.description]?.place
-            return !existing.contains(id) && (place == .gone || place == .kept)
-        }
-    }
-
-    mutating func keep(_ existing: [ThreadId], in eventLogId: String) {
-        guard self.position.counts(in: eventLogId) else { return }
-        for id in existing {
-            guard let place = self.entries[id.description]?.place, place == .gone || place == .unaccounted else { continue }
-            self.entries[id.description]?.place = .kept
+            case (.gone, false), (.kept, false):
+                return true
+            case (.unaccounted, false):
+                self.entries[id.description]?.place = .missing
+                return false
+            default:
+                return false
+            }
         }
     }
 
     /// What this log had, it must have said it lost. What another one lacks may never have been in it.
     private mutating func leaveAll(isSameLog: Bool) {
-        for (id, entry) in self.entries where entry.place != .deleted {
-            if !isSameLog {
-                self.entries[id]?.place = .unaccounted
-            } else if entry.place != .unaccounted {
-                self.entries[id]?.place = .gone
+        for (id, entry) in self.entries {
+            switch entry.place {
+            case .listed, .kept, .gone: self.entries[id]?.place = isSameLog ? .gone : .unaccounted
+            case .unaccounted, .missing, .deleted: break
             }
         }
     }
@@ -93,7 +97,7 @@ struct SessionList: Codable {
     private mutating func apply(_ item: ShellStreamItem) {
         switch item {
         case let .snapshot(snapshot):
-            self.leaveAll(isSameLog: self.position.counts(in: snapshot.eventLogId))
+            self.leaveAll(isSameLog: self.position.isIn(eventLog: snapshot.eventLogId))
             self.position.start(at: snapshot.snapshotSequence, eventLogId: snapshot.eventLogId)
             for shell in snapshot.archivedThreads { self.put(shell, isListed: false) }
             for shell in snapshot.threads { self.put(shell, isListed: true) }

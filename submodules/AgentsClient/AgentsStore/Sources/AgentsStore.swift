@@ -13,6 +13,7 @@ public actor AgentsStore {
         var local: LocalState
         var list: SessionList
         var isListSaved = true
+        var listSubscription = UUID()
     }
 
     private struct OpenSession {
@@ -91,9 +92,12 @@ public actor AgentsStore {
 
     // MARK: From the server
 
-    /// Where to resume the session list of a server. Nil means from the start.
+    /// Where to resume the session list of a server. Nil means from the start. Ask right before every new subscription: it also
+    /// makes the store drop answers to the questions of the last one.
     public func cursor(of server: ServerId) throws -> StreamCursor? {
-        try self.serverState(server).list.position.cursor
+        let cursor = try self.serverState(server).list.position.cursor
+        self.serverStates[server]?.listSubscription = UUID()
+        return cursor
     }
 
     /// Where to resume a session. Nil means from the start.
@@ -106,10 +110,9 @@ public actor AgentsStore {
     /// Takes in items of `SubscribeShell`.
     public func apply(_ items: [ShellStreamItem], from server: ServerId) throws -> Applied {
         _ = try self.serverState(server)
-        let isFollowing = self.serverStates[server]?.list.apply(items) ?? true
+        let applied = self.serverStates[server]?.list.apply(items) ?? .upToDate
         self.listNeedsSaving(server)
         self.listsChanged()
-        guard isFollowing else { return .needsNewSubscription }
         // Asked when the list has caught up, as at every connect, and for each session that leaves it after that.
         let isTimeToAsk = items.contains { item in
             switch item {
@@ -117,8 +120,11 @@ public actor AgentsStore {
             default: return false
             }
         }
-        guard isTimeToAsk, let unclear = self.serverStates[server]?.list.unclear else { return .upToDate }
-        return .needsExistenceCheck(ExistenceCheck(server: server, threads: unclear.threads, eventLogId: unclear.eventLogId))
+        let state = try self.serverState(server)
+        guard applied == .upToDate, isTimeToAsk, !state.list.unclear.isEmpty else { return applied }
+        return .needsExistenceCheck(
+            ExistenceCheck(server: server, threads: state.list.unclear, subscription: state.listSubscription)
+        )
     }
 
     /// Takes in which sessions the server still has. Those it certainly deleted are deleted here, but for their drafts: with
@@ -126,11 +132,11 @@ public actor AgentsStore {
     ///
     /// Only for an answer. An error, or no connection, says nothing about any session.
     public func apply(_ answer: ThreadTitles, to check: ExistenceCheck) throws {
-        let list = try self.serverState(check.server).list
-        let existing = Set(answer.titles.keys)
-        self.serverStates[check.server]?.list.keep(check.threads.filter(existing.contains), in: check.eventLogId)
+        guard try self.serverState(check.server).listSubscription == check.subscription else { return }
+        let deleted = self.serverStates[check.server]?.list.settle(check.threads, existing: Set(answer.titles.keys)) ?? []
         self.listNeedsSaving(check.server)
-        for thread in list.deleted(among: check.threads, missingFrom: existing, in: check.eventLogId) {
+        self.listsChanged()
+        for thread in deleted {
             try self.remove(SessionId(server: check.server, thread: thread), keepingDraft: true)
         }
     }
@@ -311,19 +317,19 @@ public actor AgentsStore {
     private var currentSessions: [SessionSummary] {
         self.serverStates.values.flatMap { state -> [SessionSummary] in
             let projects = Dictionary(state.list.projects.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-            let summary = { (shell: ThreadShell, isDeleted: Bool) in
+            let summary = { (shell: ThreadShell, isGoneFromServer: Bool) in
                 SessionSummary(
                     id: SessionId(server: state.server.id, thread: shell.id),
                     shell: shell,
                     project: projects[shell.projectId],
                     draft: state.local.draft(for: shell.id),
-                    isUnread: !isDeleted && shell.isUnread(readThrough: state.local.readThrough(shell.id)),
-                    isDeleted: isDeleted
+                    isUnread: !isGoneFromServer && shell.isUnread(readThrough: state.local.readThrough(shell.id)),
+                    isGoneFromServer: isGoneFromServer
                 )
             }
             return state.list.listed.filter(\.lineage.isListed).map { summary($0, false) }
                 // Without a draft there is nothing left to show, whatever the saved list says.
-                + state.list.deleted.map { summary($0, true) }.filter { $0.draft != nil }
+                + state.list.goneFromServer.map { summary($0, true) }.filter { $0.draft != nil }
         }.sorted {
             $0.lastActivityAt != $1.lastActivityAt
                 ? $0.lastActivityAt > $1.lastActivityAt

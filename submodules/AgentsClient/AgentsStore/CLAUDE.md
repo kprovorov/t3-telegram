@@ -14,15 +14,15 @@ T3 Code server sent, the cursors to go on from, drafts and read state. No networ
 One `AgentsStore` (an actor) for the whole app. For each subscription: ask for `cursor(of:)`, subscribe with it, hand every
 item to `apply` in order, several at once if several came. `needsNewSubscription` means end this one and start again from
 `cursor(of:)`, which is then nil. `sessionDeleted` means end it for good. `unknownServer` means the server was removed: end
-its subscriptions. Call `save()` when the app goes to the background. `removeServer` returns the server, so that the caller can delete its Keychain item.
+its subscriptions. Call `save()` when the app goes to the background. `removeServer` returns the server, so that the caller
+can delete its Keychain item.
 
 `needsExistenceCheck(check)` means that sessions left the list and the server has to say which of them still exist. Send
-`check.request` at once, over the connection that the items came from, and give the answer to `apply(_:to:)`. Without an
-answer (offline, an error, anything unreadable) do nothing: nothing changes, and the store asks again when the list has
-caught up the next time.
+`check.request` and give the answer to `apply(_:to:)`. Without an answer (offline, an error, anything unreadable) do
+nothing: nothing changes, and the store asks again when the list has caught up the next time. Asking for the list's
+`cursor(of:)` voids open questions, since the server that answers after a reconnect may have been restored from a backup.
 
-Show a row with `isDeleted` as deleted on the server. It is there only for its unsent draft. Emptying the draft or
-`removeSession` ends it.
+A row with `isGoneFromServer` is there only for its unsent draft. Emptying the draft or `removeSession` ends it.
 
 Queries are `AsyncStream`s that start with the current value. A slow reader gets the newest value, not all of them.
 
@@ -61,11 +61,12 @@ Queries are `AsyncStream`s that start with the current value. A slow reader gets
 ## Known gaps
 
 - A session deleted while the phone missed so much that the server answers with a snapshot of a new event log (a restart, then
-  more than 1000 events, or a day) stays on the phone: it could just as well be a restored server. The user can remove it.
+  more than 1000 events, or a day) stays on the phone: it could just as well be a restored server. Nothing shows it, but for
+  an unsent draft.
+- A draft shows only in the session's row, which is in `list.json`. If that file is damaged or outdated after the session was
+  deleted, or the draft is set only then, `draft(for:)` has it but no row does. Save drafts while the user types.
 - Only sessions with a row in `list.json` are asked for. After a new `cacheVersion`, files of sessions that are no longer
   listed stay until the server is removed.
-- If a server is restored from a backup in the moment between a question and its answer, and the answer comes before the new
-  snapshot, a session newer than the backup counts as deleted.
 - The list names one pending request per session, so `pendingRequests()` does too. All of them are in
   `SessionContent.runtimeRequests`.
 - "Mark unread" in another client does not show for a run that was read on this phone.

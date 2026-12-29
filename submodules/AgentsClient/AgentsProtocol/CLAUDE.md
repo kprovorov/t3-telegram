@@ -14,7 +14,7 @@ Foundation only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKi
 
     node Recorder/record.mjs --t3 <path of the t3 binary, version 0.1.18>
 
-It takes about 20 seconds. The script starts its own server with a temporary home and port and a scripted agent
+It takes about half a minute. The script starts its own server with a temporary home and port and a scripted agent
 (`fake-agent.mjs`, no model and no account), and never touches `~/.t3`. This repo is public: the script replaces tokens,
 paths and names, and fails if any are left. Ids stay; they belong to the throwaway server. Read the diff before you
 commit it anyway. What is replaced where is in `Recorder/sanitize.mjs`; its tests run with `node --test Recorder/`.
