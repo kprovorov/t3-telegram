@@ -88,6 +88,7 @@ their real models: the dictation's language choice, coordinator and replayed cli
 `//submodules/TelegramUI/Components/MediaEditor/StoryCaptionsModel:StoryCaptionsModelTests` (story captions' phrasing and wrapping),
 `//submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests` (the concurrent audio session's policy),
 `//submodules/AgentsClient/AgentsProtocol:AgentsProtocolTests` (T3 Code's wire protocol; also `swift test` there, on Linux too),
+`//submodules/AgentsClient/AgentsConnection:AgentsConnectionTests` (pairing and connections; likewise),
 `//submodules/AgentsClient/AgentsStore:AgentsStoreTests` (the local cache of agent sessions; likewise).
 
 **App-side `ios_unit_test` targets**, each run via `--target` (what each one pins, and what app code can and cannot do
@@ -377,7 +378,8 @@ subsystem from elsewhere.
 - **Story captions** (word-timed subtitles in stories: asset-time timings, one renderer for preview and export, the
   transcription job, the DEBUG fixture): `submodules/TelegramUI/Components/MediaEditor/CLAUDE.md`.
 - **Agent sessions (T3 Code)**: the wire protocol, its recorder and recordings:
-  `submodules/AgentsClient/AgentsProtocol/CLAUDE.md`; the local cache, cursors and drafts:
+  `submodules/AgentsClient/AgentsProtocol/CLAUDE.md`; pairing, tokens and the reconnecting connection:
+  `submodules/AgentsClient/AgentsConnection/CLAUDE.md`; the local cache, cursors and drafts:
   `submodules/AgentsClient/AgentsStore/CLAUDE.md`; the design:
   [`docs/agents-client/architecture.md`](docs/agents-client/architecture.md). `build-system/Make/AgentsImportCheck.py`
   (every `Make.py build`/`test`) keeps every module there but `AgentsUI` and `AgentsChatList` off the rest of this repository.

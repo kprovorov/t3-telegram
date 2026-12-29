@@ -19,7 +19,7 @@ It takes about 20 seconds. The script starts its own server with a temporary hom
 paths and names, and fails if any are left. Ids stay; they belong to the throwaway server. Read the diff before you
 commit it anyway. What is replaced where is in `Recorder/sanitize.mjs`; its tests run with `node --test Recorder/`.
 
-To move to a new server version, change `PINNED_VERSION` in the script, record, and see which tests fail. Tests must not
+To move to a new server version, change `PINNED_VERSION` in `Recorder/server.mjs`, record, and see which tests fail. Tests must not
 depend on how frames happen to be grouped or timed: record twice.
 
 ## Decoding rules
