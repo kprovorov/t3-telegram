@@ -15,6 +15,12 @@ final class JSONValueTests: XCTestCase {
         XCTAssertEqual(try json("9223372036854775808"), .number(9_223_372_036_854_775_808))
     }
 
+    func testAnAddressReadsBackAsItWas() throws {
+        let address = try XCTUnwrap(URL(string: "https://example.com:1/a?b=c%20d"))
+        XCTAssertEqual(try JSONValue(encoding: ["a": address]).decode([String: URL].self), ["a": address])
+        XCTAssertThrowsError(try JSONValue.integer(1).decode(URL.self))
+    }
+
     func testEscapes() throws {
         XCTAssertEqual(try json(#""\"\\\/\b\f\n\r\t é 👋🏽 \u00e9 \ud83d\udc4b""#), "\"\\/\u{8}\u{c}\n\r\t é 👋🏽 é 👋")
     }

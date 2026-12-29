@@ -17,7 +17,7 @@ public struct ProjectedTurnItem: Decodable, Hashable, Sendable {
 }
 
 /// One row of a session: a message, a command the agent ran, a question it asks, and so on.
-public struct TurnItem: Decodable, Hashable, Sendable {
+public struct TurnItem: Codable, Hashable, Sendable {
     public enum Status: String, Sendable {
         case idle
         case pending
@@ -56,20 +56,29 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         case unknown(type: String, item: JSONValue)
     }
 
-    public struct UserMessage: Decodable, Hashable, Sendable {
+    public struct UserMessage: Codable, Hashable, Sendable {
+        public enum InputIntent: String, Sendable {
+            case turnStart = "turn_start"
+            case queuedTurn = "queued_turn"
+            case steer
+            case promotedQueuedToSteer = "promoted_queued_to_steer"
+        }
+
         public let messageId: MessageId
         public let text: String
         public let attachments: [Attachment]
+        /// A `queuedTurn` belongs to the conversation only once its run starts.
+        public let inputIntent: Open<InputIntent>?
     }
 
-    public struct AssistantMessage: Decodable, Hashable, Sendable {
+    public struct AssistantMessage: Codable, Hashable, Sendable {
         public let messageId: MessageId
-        public let text: String
+        public var text: String
         public let attachments: [Attachment]?
-        public let streaming: Bool
+        public var streaming: Bool
     }
 
-    public struct CommandExecution: Decodable, Hashable, Sendable {
+    public struct CommandExecution: Codable, Hashable, Sendable {
         public let input: String
         public let description: String?
         public let output: String?
@@ -78,7 +87,7 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         public let exitCode: Int?
     }
 
-    public struct FileChange: Decodable, Hashable, Sendable {
+    public struct FileChange: Codable, Hashable, Sendable {
         public let fileName: String
         /// `create`, `edit`, `delete` or `move`.
         public let operation: String?
@@ -87,8 +96,8 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         public let diffStr: String?
     }
 
-    public struct FileSearch: Decodable, Hashable, Sendable {
-        public struct Result: Decodable, Hashable, Sendable {
+    public struct FileSearch: Codable, Hashable, Sendable {
+        public struct Result: Codable, Hashable, Sendable {
             public let fileName: String
             public let line: Int?
             public let preview: String?
@@ -98,8 +107,8 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         public let results: [Result]?
     }
 
-    public struct WebSearch: Decodable, Hashable, Sendable {
-        public struct Result: Decodable, Hashable, Sendable {
+    public struct WebSearch: Codable, Hashable, Sendable {
+        public struct Result: Codable, Hashable, Sendable {
             public let title: String?
             public let url: String?
             public let snippet: String?
@@ -109,14 +118,14 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         public let results: [Result]?
     }
 
-    public struct DynamicTool: Decodable, Hashable, Sendable {
+    public struct DynamicTool: Codable, Hashable, Sendable {
         public let toolName: String?
         public let input: JSONValue?
         public let output: JSONValue?
         public let outputOmitted: Bool?
     }
 
-    public struct Subagent: Decodable, Hashable, Sendable {
+    public struct Subagent: Codable, Hashable, Sendable {
         public let childThreadId: ThreadId?
         public let prompt: String
         public let progress: String?
@@ -124,8 +133,8 @@ public struct TurnItem: Decodable, Hashable, Sendable {
     }
 
     /// The card of a `RuntimeRequest` that wants a decision.
-    public struct ApprovalRequest: Decodable, Hashable, Sendable {
-        public struct Option: Decodable, Hashable, Sendable {
+    public struct ApprovalRequest: Codable, Hashable, Sendable {
+        public struct Option: Codable, Hashable, Sendable {
             public let decision: Open<ApprovalDecision>
             public let label: String
             public let warning: String?
@@ -141,9 +150,9 @@ public struct TurnItem: Decodable, Hashable, Sendable {
     }
 
     /// The card of a `RuntimeRequest` that wants answers.
-    public struct UserInputRequest: Decodable, Hashable, Sendable {
-        public struct Question: Decodable, Hashable, Sendable {
-            public struct Option: Decodable, Hashable, Sendable {
+    public struct UserInputRequest: Codable, Hashable, Sendable {
+        public struct Question: Codable, Hashable, Sendable {
+            public struct Option: Codable, Hashable, Sendable {
                 public let label: String
                 public let description: String
                 /// What to answer with, if not the label.
@@ -163,7 +172,7 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         public let questions: [Question]
     }
 
-    public struct ProviderFailure: Decodable, Hashable, Sendable {
+    public struct ProviderFailure: Codable, Hashable, Sendable {
         /// Such as `usage_limit` or `provider_error`.
         public let `class`: String
         public let message: String
@@ -175,12 +184,12 @@ public struct TurnItem: Decodable, Hashable, Sendable {
     public let id: TurnItemId
     public let runId: RunId?
     public let ordinal: Int
-    public let status: Open<Status>
+    public var status: Open<Status>
     public let title: String?
     public let startedAt: Date?
-    public let completedAt: Date?
-    public let updatedAt: Date
-    public let content: Content
+    public var completedAt: Date?
+    public var updatedAt: Date
+    public var content: Content
 
     private enum CodingKeys: String, CodingKey {
         case id, runId, ordinal, status, title, startedAt, completedAt, updatedAt, type
@@ -202,6 +211,74 @@ public struct TurnItem: Decodable, Hashable, Sendable {
         // An item that cannot be read becomes one unknown row instead of an unreadable session.
         let raw = try JSONValue(from: decoder)
         self.content = (try? Self.content(type, container, decoder)) ?? .unknown(type: type, item: raw)
+    }
+
+    /// Writes what `init(from:)` reads, so that an app can keep items on disk.
+    public func encode(to encoder: Encoder) throws {
+        if case let .unknown(_, item) = self.content { return try item.encode(to: encoder) }
+
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.id, forKey: .id)
+        try container.encodeIfPresent(self.runId, forKey: .runId)
+        try container.encode(self.ordinal, forKey: .ordinal)
+        try container.encode(self.status, forKey: .status)
+        try container.encodeIfPresent(self.title, forKey: .title)
+        try container.encodeIfPresent(self.startedAt, forKey: .startedAt)
+        try container.encodeIfPresent(self.completedAt, forKey: .completedAt)
+        try container.encode(self.updatedAt, forKey: .updatedAt)
+
+        func type(_ name: String) throws { try container.encode(name, forKey: .type) }
+        switch self.content {
+        case let .userMessage(value): try type("user_message"); try value.encode(to: encoder)
+        case let .assistantMessage(value): try type("assistant_message"); try value.encode(to: encoder)
+        case let .reasoning(text, streaming):
+            try type("reasoning")
+            try container.encode(text, forKey: .text)
+            try container.encode(streaming, forKey: .streaming)
+        case let .proposedPlan(id, markdown, streaming):
+            try type("proposed_plan")
+            try container.encode(id, forKey: .planId)
+            try container.encode(markdown, forKey: .markdown)
+            try container.encode(streaming, forKey: .streaming)
+        case let .todoList(id, steps):
+            try type("todo_list")
+            try container.encode(id, forKey: .planId)
+            try container.encode(steps, forKey: .steps)
+        case let .commandExecution(value): try type("command_execution"); try value.encode(to: encoder)
+        case let .fileChange(value): try type("file_change"); try value.encode(to: encoder)
+        case let .fileSearch(value): try type("file_search"); try value.encode(to: encoder)
+        case let .webSearch(value): try type("web_search"); try value.encode(to: encoder)
+        case let .dynamicTool(value): try type("dynamic_tool"); try value.encode(to: encoder)
+        case let .subagent(value): try type("subagent"); try value.encode(to: encoder)
+        case let .approvalRequest(value): try type("approval_request"); try value.encode(to: encoder)
+        case let .userInputRequest(value): try type("user_input_request"); try value.encode(to: encoder)
+        case let .checkpoint(id, files):
+            try type("checkpoint")
+            try container.encode(id, forKey: .checkpointId)
+            try container.encode(files, forKey: .files)
+        case let .runInterruptRequest(message):
+            try type("run_interrupt_request")
+            try container.encode(message, forKey: .message)
+        case let .runInterruptResult(message):
+            try type("run_interrupt_result")
+            try container.encode(message, forKey: .message)
+        case let .notification(summary, detail):
+            try type("notification")
+            try container.encode(summary, forKey: .summary)
+            try container.encodeIfPresent(detail, forKey: .detail)
+        case let .systemNotice(message, level):
+            try type("system_notice")
+            try container.encode(message, forKey: .message)
+            try container.encodeIfPresent(level, forKey: .level)
+        case let .error(failure):
+            try type("error")
+            try container.encode(failure, forKey: .failure)
+        case let .compaction(summary):
+            try type("compaction")
+            try container.encodeIfPresent(summary, forKey: .summary)
+        case .unknown:
+            break
+        }
     }
 
     private static func content(_ type: String, _ container: KeyedDecodingContainer<CodingKeys>, _ decoder: Decoder) throws -> Content? {

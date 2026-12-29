@@ -119,7 +119,7 @@ Most agent work can happen there.
    its React Native wrapper and keep the notice.
 5. **Servers belong to the app, not to a Telegram account.** Logging out of Telegram doesn't drop them.
 6. **Privacy is enforced by the build.** The first three modules can't depend on `TelegramCore`, `Postbox` or
-   `MtProtoKit`; a CI check fails otherwise. No "send this chat to an agent" feature in v1.
+   `MtProtoKit`; `build-system/Make/AgentsImportCheck.py` fails otherwise. No "send this chat to an agent" feature in v1.
 
 ### Push notifications
 

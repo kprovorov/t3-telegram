@@ -66,6 +66,12 @@ public struct Readable<Element: Decodable>: Decodable {
     }
 }
 
+extension Readable: Encodable where Element: Encodable {
+    public func encode(to encoder: Encoder) throws {
+        try self.wrappedValue.encode(to: encoder)
+    }
+}
+
 extension Readable: Equatable where Element: Equatable {}
 extension Readable: Hashable where Element: Hashable {}
 extension Readable: Sendable where Element: Sendable {}

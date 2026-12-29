@@ -17,7 +17,12 @@ public enum JSONValue: Hashable, Sendable {
 
     /// The JSON of a type of this module, with the protocol's dates.
     public init<T: Encodable>(encoding value: T) throws {
-        try self.init(parsing: JSONEncoder.wire().encode(value))
+        try self.init(parsing: Self.data(encoding: value))
+    }
+
+    /// The same as bytes, to keep on disk. `init(parsing:)` and `decode` read them back.
+    public static func data<T: Encodable>(encoding value: T) throws -> Data {
+        try JSONEncoder.wire().encode(value)
     }
 
     /// Decodes a type of this module, with the protocol's dates (ISO 8601 text).
