@@ -76,16 +76,11 @@ extension ShellStreamItem: Decodable {
     }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let kind = try container.decode(String.self, forKey: .kind)
-        do {
-            self = try Self.known(kind, container) ?? .unknown(kind: kind, sequence: container.decodeIfPresent(Int.self, forKey: .sequence))
-        } catch where kind != "snapshot" {
-            self = .unknown(kind: kind, sequence: try container.decodeIfPresent(Int.self, forKey: .sequence))
-        }
+        self = try StreamItem.decode(from: decoder, known: Self.known) { .unknown(kind: $0, sequence: $1) }
     }
 
-    private static func known(_ kind: String, _ container: KeyedDecodingContainer<CodingKeys>) throws -> ShellStreamItem? {
+    private static func known(_ kind: String, _ decoder: Decoder) throws -> ShellStreamItem? {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
         func field<T: Decodable>(_ key: CodingKeys) throws -> T { try container.decode(T.self, forKey: key) }
 
         switch kind {

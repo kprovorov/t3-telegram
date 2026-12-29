@@ -87,6 +87,9 @@ final class SessionListTests: XCTestCase {
         XCTAssertEqual(item.sequence, 9)
         let unreadable = try SubscribeShell.item(from: json(#"{"kind":"thread.updated","sequence":10,"thread":{"new":"shape"}}"#))
         XCTAssertEqual(unreadable.sequence, 10)
+        XCTAssertEqual(try SubscribeShell.item(from: json(#"{"sequence":11}"#)).sequence, 11)
+        XCTAssertNil(try SubscribeShell.item(from: json(#"{"kind":"novelty","sequence":"12"}"#)).sequence)
+        XCTAssertThrowsError(try SubscribeShell.item(from: json(#"{"kind":"snapshot","snapshot":{"snapshotSequence":13}}"#)))
     }
 
     func testAnUnreadableSessionDoesNotLoseTheList() throws {

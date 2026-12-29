@@ -18,7 +18,7 @@ public enum ServerConfigEvent: Decodable, Hashable, Sendable {
     case snapshot(ServerConfig)
     /// All providers, as they are now.
     case providers([Provider])
-    /// Something else changed, such as a setting.
+    /// Something else changed, such as a setting, or the event could not be read.
     case unknown(type: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -31,10 +31,13 @@ public enum ServerConfigEvent: Decodable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .type) {
-        case "snapshot": self = .snapshot(try container.decode(ServerConfig.self, forKey: .config))
-        case "providerStatuses": self = .providers(try container.decode(Statuses.self, forKey: .payload).providers)
-        case let other: self = .unknown(type: other)
+        let type = try container.decode(String.self, forKey: .type)
+        if type == "snapshot" {
+            self = .snapshot(try container.decode(ServerConfig.self, forKey: .config))
+        } else if type == "providerStatuses", let statuses = try? container.decode(Statuses.self, forKey: .payload) {
+            self = .providers(statuses.providers)
+        } else {
+            self = .unknown(type: type)
         }
     }
 }

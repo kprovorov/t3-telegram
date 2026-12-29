@@ -32,6 +32,7 @@ public enum ThreadStreamItem: Sendable {
     case synchronized(eventLogId: String?)
     case event(sequence: Int, ThreadEvent)
     case textDelta(TextDelta)
+    /// An item of a newer server, or one that could not be read. A snapshot that cannot be read throws instead.
     case unknown(kind: String, sequence: Int?)
 
     /// Where to resume after this item, also when it, or the event in it, is `unknown`.
@@ -52,22 +53,23 @@ extension ThreadStreamItem: Decodable {
     }
 
     public init(from decoder: Decoder) throws {
+        self = try StreamItem.decode(from: decoder, known: Self.known) { .unknown(kind: $0, sequence: $1) }
+    }
+
+    private static func known(_ kind: String, _ decoder: Decoder) throws -> ThreadStreamItem? {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let kind = try container.decode(String.self, forKey: .kind)
         switch kind {
         case "snapshot":
-            self = .snapshot(try ThreadSnapshot(from: decoder))
+            return .snapshot(try ThreadSnapshot(from: decoder))
         case "synchronized":
-            self = .synchronized(eventLogId: try container.decodeIfPresent(String.self, forKey: .eventLogId))
+            return .synchronized(eventLogId: try container.decodeIfPresent(String.self, forKey: .eventLogId))
         case "event":
-            self = .event(
-                sequence: try container.decode(Int.self, forKey: .sequence),
-                try container.decode(ThreadEvent.self, forKey: .event)
-            )
+            let sequence = try container.decode(Int.self, forKey: .sequence)
+            return .event(sequence: sequence, try container.decode(ThreadEvent.self, forKey: .event))
         case "text-delta":
-            self = .textDelta(try TextDelta(from: decoder))
+            return .textDelta(try TextDelta(from: decoder))
         default:
-            self = .unknown(kind: kind, sequence: try container.decodeIfPresent(Int.self, forKey: .sequence))
+            return nil
         }
     }
 }

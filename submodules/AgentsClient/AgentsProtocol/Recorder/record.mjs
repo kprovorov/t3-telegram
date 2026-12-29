@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { PROMPTS } from "./prompts.mjs";
+import { sanitizer } from "./sanitize.mjs";
 
 const PINNED_VERSION = "0.1.18";
 const PROVIDER = "scriptedAgent";
@@ -419,16 +420,18 @@ async function record(port) {
     launch(projectId, model, "Wait", PROMPTS.wait),
   );
   const stoppedStream = watchThread(stopped, waiting.threadId);
+  // The snapshot may already hold what the events would otherwise bring.
   await stopped.item(
     stoppedStream,
     "text from the agent",
     (item) =>
+      item.projection?.messages.some((message) => message.role === "assistant") ||
       (item.kind === "text-delta" && item.target !== "plan") ||
       (item.event?.type === "message.updated" && item.event.payload.role === "assistant"),
   );
   const runId = await stopped.wait("running run", (message) => {
     for (const item of message.values ?? []) {
-      const runs = item.snapshot?.projection.runs ?? (item.event?.type.startsWith("run.") ? [item.event.payload] : []);
+      const runs = item.projection?.runs ?? (item.event?.type.startsWith("run.") ? [item.event.payload] : []);
       const run = runs.find((candidate) => candidate.status === "running");
       if (run !== undefined) return run.id;
     }
@@ -462,49 +465,22 @@ async function record(port) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Cleaning
 
-function replacements() {
-  const user = userInfo().username;
-  return [
-    ...[...secrets].map(([secret, name]) => [secret, name]),
-    [here, "/recorder"],
-    [home, "/home/user"],
-    [root, "/sandbox"],
-    [homedir(), "/home/user"],
-    [origin, "http://127.0.0.1:3773"],
-    [origin.replace("http", "ws"), "ws://127.0.0.1:3773"],
-    [hostname(), "test-machine"],
-    ...(user.length > 3 ? [[user, "user"]] : []),
-  ];
-}
-
-function clean(value, pairs) {
-  if (typeof value === "string") return pairs.reduce((text, [from, to]) => text.replaceAll(from, to), value);
-  if (Array.isArray(value)) return value.map((entry) => clean(entry, pairs));
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [clean(key, pairs), clean(entry, pairs)]));
-  }
-  return value;
-}
-
-/** Finds what must never be in a public file, however it got there. */
-function leaks(text) {
-  const names = [homedir(), hostname(), userInfo().username, root, here, ...secrets.keys()];
-  const patterns = [
-    /\/(?:home|Users)\/(?!user\b)[^/"\\\s]+/g,
-    /\b[\w.+-]+@(?!example\.com\b)[\w-]+\.[a-z]{2,}\b/gi,
-    /\beyJ[\w-]{10,}/g,
-    /\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b/g,
-  ];
-  return [
-    ...names.filter((name) => name.length > 3 && text.includes(name)),
-    ...patterns.flatMap((pattern) => text.match(pattern) ?? []),
-  ];
-}
-
 function write() {
-  const pairs = replacements();
+  const { clean, leaks } = sanitizer({
+    user: userInfo().username,
+    host: hostname(),
+    secrets,
+    replacements: [
+      [here, "/recorder"],
+      [home, "/home/user"],
+      [root, "/sandbox"],
+      [homedir(), "/home/user"],
+      [origin, "http://127.0.0.1:3773"],
+      [origin.replace("http", "ws"), "ws://127.0.0.1:3773"],
+    ],
+  });
   const files = [...fixtures].map(([name, content]) => {
-    const value = clean(content, pairs);
+    const value = clean(content);
     // One frame per line: small enough to review, and a new recording shows which frames changed.
     const text = Array.isArray(value)
       ? `[\n${value.map((entry) => JSON.stringify(entry)).join(",\n")}\n]\n`

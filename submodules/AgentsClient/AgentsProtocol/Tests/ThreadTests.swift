@@ -272,6 +272,16 @@ final class ThreadTests: XCTestCase {
         XCTAssertEqual(try SubscribeThread.item(from: json(#"{"kind":"event","sequence":14,"event":{"new":"shape"}}"#)).sequence, 14)
     }
 
+    func testAnUnreadableStreamItemStillMovesTheCursor() throws {
+        for (kind, fields) in [("text-delta", #""chunk":5"#), ("text-delta", #""target":"message""#), ("synchronized", #""eventLogId":5"#), ("event", #""event":5"#)] {
+            let item = try SubscribeThread.item(from: json(#"{"kind":"\#(kind)","sequence":15,\#(fields)}"#))
+            XCTAssertEqual(item.sequence, 15, kind)
+        }
+        XCTAssertEqual(try SubscribeThread.item(from: json(#"{"sequence":16}"#)).sequence, 16)
+        XCTAssertNil(try SubscribeThread.item(from: json(#"{"kind":"novelty","sequence":"17"}"#)).sequence)
+        XCTAssertThrowsError(try SubscribeThread.item(from: json(#"{"kind":"snapshot","snapshotSequence":18}"#)))
+    }
+
     func testAnUnreadableRowDoesNotLoseTheSession() throws {
         let recorded = try XCTUnwrap(self.recordedSnapshot())
         let whole = try recorded.decode(ThreadSnapshot.self).projection

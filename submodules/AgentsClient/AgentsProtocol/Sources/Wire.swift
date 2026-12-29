@@ -70,6 +70,24 @@ extension Readable: Equatable where Element: Equatable {}
 extension Readable: Hashable where Element: Hashable {}
 extension Readable: Sendable where Element: Sendable {}
 
+/// How the items of the session list and of a session are read alike.
+enum StreamItem {
+    /// An item that is new or cannot be read becomes `unknown` with its sequence, so that a client can still resume after
+    /// it. Only a snapshot throws: without one there is nothing to show.
+    static func decode<Item>(
+        from decoder: Decoder,
+        known: (_ kind: String, Decoder) throws -> Item?,
+        unknown: (_ kind: String, _ sequence: Int?) -> Item
+    ) throws -> Item {
+        let value = try JSONValue(from: decoder)
+        let kind = value["kind"]?.string ?? ""
+        do {
+            if let item = try known(kind, decoder) { return item }
+        } catch where kind != "snapshot" {}
+        return unknown(kind, try? value["sequence"]?.decode(Int.self))
+    }
+}
+
 /// A token or code, kept out of anything that is printed or logged.
 public struct Secret: Hashable, Decodable, Sendable, ExpressibleByStringLiteral {
     public let value: String

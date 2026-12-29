@@ -43,6 +43,10 @@ public enum JSONValue: Hashable, Sendable {
 
 extension JSONValue: Codable {
     public init(from decoder: Decoder) throws {
+        if let decoder = decoder as? JSONValueDecoder {
+            self = decoder.value
+            return
+        }
         let container = try decoder.singleValueContainer()
         // Ordered by how often each kind occurs: every wrong guess costs a thrown error.
         if let value = try? container.decode(String.self) {

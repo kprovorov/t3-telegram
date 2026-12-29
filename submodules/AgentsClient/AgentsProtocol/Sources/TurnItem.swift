@@ -200,7 +200,8 @@ public struct TurnItem: Decodable, Hashable, Sendable {
 
         let type = try container.decode(String.self, forKey: .type)
         // An item that cannot be read becomes one unknown row instead of an unreadable session.
-        self.content = try (try? Self.content(type, container, decoder)) ?? .unknown(type: type, item: JSONValue(from: decoder))
+        let raw = try JSONValue(from: decoder)
+        self.content = (try? Self.content(type, container, decoder)) ?? .unknown(type: type, item: raw)
     }
 
     private static func content(_ type: String, _ container: KeyedDecodingContainer<CodingKeys>, _ decoder: Decoder) throws -> Content? {

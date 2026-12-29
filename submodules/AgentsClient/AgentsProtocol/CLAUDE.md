@@ -17,7 +17,7 @@ Foundation only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKi
 It takes about 20 seconds. The script starts its own server with a temporary home and port and a scripted agent
 (`fake-agent.mjs`, no model and no account), and never touches `~/.t3`. This repo is public: the script replaces tokens,
 paths and names, and fails if any are left. Ids stay; they belong to the throwaway server. Read the diff before you
-commit it anyway.
+commit it anyway. What is replaced where is in `Recorder/sanitize.mjs`; its tests run with `node --test Recorder/`.
 
 To move to a new server version, change `PINNED_VERSION` in the script, record, and see which tests fail. Tests must not
 depend on how frames happen to be grouped or timed: record twice.
@@ -31,6 +31,8 @@ One odd row must never cost the user a whole list or session.
   `sequence`, so that a client can always resume after them.
 - A `@Readable` list leaves out the elements it cannot decode. Tests compare its count with the recording's, or a mistake
   in a type would pass unseen.
+- Never throw while building an enum case on the right side of `??`, as in `try a ?? .unknown(kind: k, sequence: f())`:
+  Swift 6.4.4 loses the error and goes on with garbage or crashes, at `-O` too. Compute the argument first.
 - Tokens and codes are `Secret`s, which print as `<secret>`.
 - Decoding a snapshot of 4 MB takes a noticeable fraction of a second. Do it off the main thread.
 

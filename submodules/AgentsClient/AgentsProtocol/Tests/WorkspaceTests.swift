@@ -101,5 +101,8 @@ final class WorkspaceTests: XCTestCase {
 
         let other = try SubscribeServerConfig.item(from: json(#"{"version":1,"type":"settingsUpdated","payload":{}}"#))
         guard case .unknown("settingsUpdated") = other else { return XCTFail("got \(other)") }
+        let unreadable = try SubscribeServerConfig.item(from: json(#"{"version":1,"type":"providerStatuses","payload":{"providers":5}}"#))
+        guard case .unknown("providerStatuses") = unreadable else { return XCTFail("got \(unreadable)") }
+        XCTAssertThrowsError(try SubscribeServerConfig.item(from: json(#"{"version":1,"type":"snapshot","config":{}}"#)))
     }
 }
