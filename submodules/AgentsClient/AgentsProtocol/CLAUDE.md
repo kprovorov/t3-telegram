@@ -19,8 +19,9 @@ It takes about 20 seconds. The script starts its own server with a temporary hom
 paths and names, and fails if any are left. Ids stay; they belong to the throwaway server. Read the diff before you
 commit it anyway. What is replaced where is in `Recorder/sanitize.mjs`; its tests run with `node --test Recorder/`.
 
-To move to a new server version, change `PINNED_VERSION` in the script, record, and see which tests fail. Tests must not
-depend on how frames happen to be grouped or timed: record twice.
+To move to a new server version, change `PINNED_VERSION` in `Recorder/server.mjs`, record, and see which tests fail. Tests
+must not depend on how frames happen to be grouped or timed: record twice. `AgentsConnection/Check/check.mjs` uses the same
+throwaway server.
 
 ## Decoding rules
 
@@ -38,8 +39,9 @@ One odd row must never cost the user a whole list or session.
 
 ## What the server does that its types do not say (0.1.18)
 
-- A frame is one message or an array of them. A stream sends nothing more until its last `Chunk` gets an `Ack`
-  (the server offers a window of 4 to clients that connect with `ackWindow=`; we do not ask for it).
+- A frame is one message or an array of them. A stream stops until an `Ack` once enough chunks are open: 8 for the session
+  list, a session and the configuration, 1 for others. Every `Chunk` needs its own `Ack` (or fewer with `ackWindow=` in the
+  URL, which we do not ask for).
 - A stream we interrupt ends with an `Exit` failure whose cause is `Interrupt`. An unknown method is an `Exit` with a
   `Die`, not a `Defect`.
 - `latestVisibleMessage` in the session list is always null, so a row has no last-message text.
