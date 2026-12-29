@@ -20,6 +20,7 @@ public protocol WebSocketChannel: Sendable {
     func close()
 }
 
+/// The server answered with this HTTP status instead of opening the WebSocket.
 public struct WebSocketRefusal: Error, Equatable {
     public let status: Int
 
@@ -47,6 +48,7 @@ public struct HTTPRequest: Sendable, CustomStringConvertible, CustomReflectable 
     public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
+/// Prints as its status only.
 public struct HTTPResponse: Sendable, CustomStringConvertible, CustomReflectable {
     public var status: Int
     public var body: Data

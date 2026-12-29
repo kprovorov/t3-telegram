@@ -13,7 +13,7 @@ final class PairingTests: XCTestCase {
 
     private func pair(_ link: PairingLink? = nil, store: CredentialStore? = nil) async throws -> PairedServer {
         try await (link ?? self.server.link).pair(
-            as: DeviceDescription(label: "My phone", type: "mobile", os: "iOS"),
+            as: DeviceDescription(label: "My phone", type: .mobile, os: "iOS"),
             credentials: store ?? self.store,
             transport: self.server,
             time: self.clock.source
@@ -110,7 +110,7 @@ final class PairingTests: XCTestCase {
     func testEachPairingHasItsOwnKey() async throws {
         let other = FakeServer("http://other.example", environmentId: "environment-2", clock: self.clock)
         _ = try await self.pair()
-        _ = try await other.link.pair(as: DeviceDescription(type: "mobile"), credentials: self.store, transport: other, time: self.clock.source)
+        _ = try await other.link.pair(as: DeviceDescription(type: .mobile), credentials: self.store, transport: other, time: self.clock.source)
         let keys = try ["environment-1", "environment-2"].map { try XCTUnwrap(self.store.credentials(for: ServerId($0))).key }
         XCTAssertNotEqual(keys[0], keys[1])
     }
@@ -121,13 +121,8 @@ final class PairingTests: XCTestCase {
         let stored = try credentials.dataToStore()
         XCTAssertEqual(try ServerCredentials(stored: stored), credentials)
 
-        var dumped = ""
-        dump(credentials, to: &dumped)
         let key = try XCTUnwrap(try JSONValue(parsing: stored)["key"]?.string)
-        for text in ["\(credentials)", String(reflecting: credentials), dumped] {
-            XCTAssertFalse(text.contains(credentials.accessToken.value), text)
-            XCTAssertFalse(text.contains(key), text)
-        }
+        for secret in [credentials.accessToken.value, key] { XCTAssertFalse(dumped(credentials).contains(secret)) }
     }
 }
 

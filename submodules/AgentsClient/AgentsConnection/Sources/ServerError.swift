@@ -8,7 +8,8 @@ public enum ServerError: Error, Hashable, Sendable {
     case anotherServer
     /// The server speaks this version of the protocol (nil if it does not say) and not `OrchestrationProtocol.version`.
     case unsupportedVersion(Int?)
-    /// The server does not take the pairing code, because it was used or has expired, or no longer knows this device.
+    /// The server does not take the pairing code, because it was used or has expired, or no longer knows this device. Or
+    /// there are no credentials for it.
     case credentialRejected
     /// The pairing code does not allow what the app needs.
     case accessNotGranted

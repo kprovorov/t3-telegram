@@ -118,7 +118,7 @@ let transport = URLSessionTransport()
 let store = Store()
 let server: PairedServer
 do {
-    server = try await link.pair(as: DeviceDescription(label: "agents-check", type: "bot"), credentials: store, transport: transport)
+    server = try await link.pair(as: DeviceDescription(label: "agents-check", type: .bot), credentials: store, transport: transport)
 } catch {
     say("not paired: \(error)")
     exit(1)

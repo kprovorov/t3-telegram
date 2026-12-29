@@ -12,7 +12,7 @@ final class RequestTests: XCTestCase {
     override func setUp() async throws {
         self.server = FakeServer(clock: self.clock)
         let paired = try await self.server.link.pair(
-            as: DeviceDescription(type: "mobile"), credentials: self.store, transport: self.server, time: self.clock.source
+            as: DeviceDescription(type: .mobile), credentials: self.store, transport: self.server, time: self.clock.source
         )
         self.connection = ServerConnection(server: paired, credentials: self.store, transport: self.server, time: self.clock.source)
     }
@@ -22,6 +22,7 @@ final class RequestTests: XCTestCase {
     }
 
     private func connect(_ count: Int = 1) async throws -> FakeServer.Socket {
+        try await eventually("end of the last connection") { await self.connection.state != .connected }
         await self.connection.resume()
         let socket = try await self.server.socket(count)
         try await eventually("connection") { await self.connection.state == .connected }
@@ -141,6 +142,47 @@ final class RequestTests: XCTestCase {
         let three = try await third
         XCTAssertEqual(three, 3)
         XCTAssertEqual(socket.received.count, 2)
+    }
+
+    /// The server sends up to 8 chunks ahead, and each acknowledgement makes room for one.
+    func testAcknowledgesEachChunkOfABurst() async throws {
+        let socket = try await self.connect()
+        let items = Reader(self.connection.subscribe { Count(after: nil) })
+        async let first = items.next()
+        let id = try await socket.request().id
+        for item in 1...3 { socket.chunk(id, "\(item)") }
+        _ = try await first
+        for acknowledged in 1...2 {
+            _ = try await items.next()
+            XCTAssertEqual(socket.received.count, 1 + acknowledged)
+        }
+    }
+
+    /// As the server sends a large snapshot (`socketFrameParts.ts`).
+    func testJoinsAFrameThatComesInParts() async throws {
+        let socket = try await self.connect()
+        XCTAssertTrue(socket.sendsParts)
+        let items = Reader(self.connection.subscribe { Count(after: nil) })
+        async let first = items.next()
+        let id = try await socket.request().id
+        socket.emit("\u{1e}" + #"{"_tag":"Chunk","requ"#)
+        socket.emit("\u{1e}" + #"estId":"\#(id)","val"#)
+        socket.emit(#"ues":[1]}"#)
+        socket.chunk(id, "2")
+        let one = try await first
+        let two = try await items.next()
+        XCTAssertEqual([one, two], [1, 2])
+    }
+
+    func testAStreamThatTheServerInterruptsOnItsOwnComesBack() async throws {
+        let first = try await self.connect()
+        let connection = self.connection!
+        let items = Task { for try await _ in connection.subscribe({ Count(after: nil) }) {} }
+        defer { items.cancel() }
+        first.fail(try await first.request().id, #"{"_tag":"Interrupt","fiberId":1}"#)
+        try await eventually("end of the connection") { !first.isOpen }
+        try await self.clock.pass(2)
+        _ = try await self.server.socket(2).request()
     }
 
     func testEndsWithTheStream() async throws {

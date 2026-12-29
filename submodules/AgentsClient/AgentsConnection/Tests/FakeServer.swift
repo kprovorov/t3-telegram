@@ -25,7 +25,7 @@ final class FakeServer: Transport, CustomReflectable, @unchecked Sendable {
         var protocolVersion: Int? = 2
         /// Unreachable, as without a network.
         var isDown = false
-        /// Takes requests and never answers them.
+        /// Takes requests and does not answer them while this is set.
         var isSilent = false
         /// The status of every answer from now on, except to who asks for the environment.
         var failure: (status: Int, body: String)?
@@ -83,7 +83,7 @@ final class FakeServer: Transport, CustomReflectable, @unchecked Sendable {
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         self.change { $0.log.append(request.description) }
-        if self.now.isSilent { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        while self.now.isSilent { try await Task.sleep(nanoseconds: 1_000_000) }
         if self.now.isDown || !request.url.absoluteString.hasPrefix(self.address + "/") { throw URLError(.cannotConnectToHost) }
         return self.change { state in
             let (status, body) = self.answer(request, &state)
@@ -219,7 +219,7 @@ final class FakeServer: Transport, CustomReflectable, @unchecked Sendable {
             state.log.append(request.description)
             let query = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let ticket = query.first { $0.name == "wsTicket" }?.value ?? ""
-            let socket = Socket(server: self)
+            let socket = Socket(server: self, sendsParts: query.contains { $0.name == "frameParts" })
             state.sockets.append(socket)
             if state.isDown {
                 socket.drop()
@@ -254,11 +254,17 @@ final class FakeServer: Transport, CustomReflectable, @unchecked Sendable {
         private var reader: CheckedContinuation<Data, Error>?
         private var messages: [JSONValue] = []
 
-        init(server: FakeServer) {
+        /// Whether the client asked for large frames in parts.
+        let sendsParts: Bool
+
+        init(server: FakeServer, sendsParts: Bool) {
             self.server = server
+            self.sendsParts = sendsParts
         }
 
         var isOpen: Bool { self.lock.withLock { self.error == nil } }
+        /// Whether the client has read everything and waits for more.
+        var isDrained: Bool { self.lock.withLock { self.frames.isEmpty && self.reader != nil } }
         /// All that the client sent, except pings.
         var received: [JSONValue] { self.lock.withLock { self.messages.filter { $0["_tag"]?.string != "Ping" } } }
         var pingCount: Int { self.lock.withLock { self.messages.count { $0["_tag"]?.string == "Ping" } } }
@@ -308,11 +314,12 @@ final class FakeServer: Transport, CustomReflectable, @unchecked Sendable {
 
         func send(_ text: String) async throws {
             let message = try JSONValue(parsing: Data(text.utf8))
+            let isSilent = self.server.now.isSilent
             try self.lock.withLock {
                 if let error = self.error { throw error }
                 self.messages.append(message)
             }
-            if message["_tag"]?.string == "Ping", !self.server.now.isSilent { self.emit(#"{"_tag":"Pong"}"#) }
+            if message["_tag"]?.string == "Ping", !isSilent { self.emit(#"{"_tag":"Pong"}"#) }
         }
 
         func receive() async throws -> Data {

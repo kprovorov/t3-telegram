@@ -9,7 +9,8 @@ public actor ServerConnection {
         case connected
         /// Not connected, because of the error. Tries again by itself. Nil means that it was not asked to connect.
         case offline(ServerError?)
-        /// The server does not know this device any more. Waits for a new pairing, and then `resume()`.
+        /// The server does not know this device any more, or the credentials are gone. Waits for a new pairing, and then
+        /// `resume()`.
         case needsPairing
         /// The server speaks this version of the protocol, and not ours. Waits for `resume()`.
         case unsupportedServer(protocolVersion: Int?)
@@ -26,12 +27,11 @@ public actor ServerConnection {
 
     private let credentials: CredentialStore
     private let transport: Transport
+    private let api: ServerAPI
     private let time: TimeSource
     private var observers: [UUID: AsyncStream<State>.Continuation] = [:]
     /// Tries to connect, serves the connection, waits, and starts over. Its steps do nothing once it is cancelled.
     private var loop: Task<Void, Never>?
-    /// Ends the wait for the next attempt.
-    private var wakeUp = Promise<Void>()
     /// Only while `connected`.
     private var session: RPCSession?
     private var sessionOpened = Promise<Void>()
@@ -46,6 +46,7 @@ public actor ServerConnection {
         self.credentials = credentials
         self.transport = transport
         self.time = time
+        self.api = ServerAPI(address: server.address, transport: transport, time: time)
     }
 
     /// The state now, and then each new one. Who is slow gets only the latest.
@@ -67,21 +68,23 @@ public actor ServerConnection {
     // MARK: Connecting
 
     /// Connects. Call it also when the app comes to the front, when the network changed and when the user asks to try
-    /// again: it checks a connection that is up, replaces it only if the server does not answer, and otherwise tries to
-    /// connect at once.
+    /// again: it checks a connection that is up, replaces it only if it is dead, and otherwise starts a new attempt at once.
     public func resume() {
-        guard self.loop != nil else {
-            self.loop = Task { await self.run() }
-            return
-        }
-        self.wakeUp.resolve()
-        if let session = self.session {
-            Task {
-                do {
-                    try await session.check(within: 3)
-                } catch {
-                    await session.close()
-                }
+        guard let session = self.session else { return self.start() }
+        Task {
+            let frameCount = await session.frameCount
+            do {
+                return try await session.check(within: 3)
+            } catch is RPCSession.Lost {
+                // Dropped at this very moment.
+            } catch {
+                // A slow network holds up a new request just as long; only a dead socket is slower than that.
+                _ = try? await self.api.environment()
+                guard await session.frameCount == frameCount else { return }
+            }
+            switch self.state {
+            case .connected where self.session == nil || self.session === session, .offline(.some): self.start()
+            default: break
             }
         }
     }
@@ -90,11 +93,18 @@ public actor ServerConnection {
     public func suspend() async {
         self.loop?.cancel()
         self.loop = nil
-        self.wakeUp = Promise()
         let session = self.session
         self.session = nil
         self.state = .offline(nil)
         await session?.close()
+    }
+
+    /// Drops the attempt, wait or connection there is, and begins anew.
+    private func start() {
+        self.loop?.cancel()
+        self.session = nil
+        self.state = .connecting
+        self.loop = Task { await self.run() }
     }
 
     private func run() async {
@@ -105,36 +115,22 @@ public actor ServerConnection {
             let problem = await self.connect()
             guard !Task.isCancelled else { return }
 
+            switch problem {
+            case .credentialRejected:
+                self.state = .needsPairing
+                return
+            case let .unsupportedVersion(version):
+                self.state = .unsupportedServer(protocolVersion: version)
+                return
+            default:
+                self.state = .offline(problem)
+            }
             // A connection that never lasts must not be retried as eagerly as one that dropped after a while.
             if let since = self.connectedSince, self.time.now().timeIntervalSince(since) > 30 { failures = 0 }
             failures += 1
-            var delay: TimeInterval?
-            switch problem {
-            case .credentialRejected: self.state = .needsPairing
-            case let .unsupportedVersion(version): self.state = .unsupportedServer(protocolVersion: version)
-            default:
-                self.state = .offline(problem)
-                let longest = min(60, pow(2, Double(failures)))
-                delay = longest / 2 * (1 + self.time.random())
-            }
-            if await self.isWoken(within: delay) { failures = 0 }
+            let longest = min(60, pow(2, Double(failures)))
+            try? await self.time.sleep(longest / 2 * (1 + self.time.random()))
         }
-    }
-
-    /// Nil waits for as long as it takes.
-    private func isWoken(within seconds: TimeInterval?) async -> Bool {
-        let wakeUp = self.wakeUp
-        do {
-            if let seconds {
-                try await self.time.withTimeout(seconds) { try await wakeUp.value() }
-            } else {
-                try await wakeUp.value()
-            }
-        } catch {
-            return false
-        }
-        if !Task.isCancelled { self.wakeUp = Promise() }
-        return true
     }
 
     /// One attempt, and the connection if there is one. Returns when that has ended.
@@ -181,25 +177,24 @@ public actor ServerConnection {
 
     /// The request that opens the WebSocket.
     private func signIn() async throws -> HTTPRequest {
-        let api = ServerAPI(address: self.server.address, transport: self.transport, time: self.time)
-        guard try await api.environment().environmentId == self.server.id.description else { throw ServerError.anotherServer }
+        _ = try await self.api.environment(expected: self.server.id)
         guard var credentials = try self.storedCredentials() else { throw ServerError.credentialRejected }
         // Each renewal also gives the session another 30 days.
         if credentials.expiresAt.timeIntervalSince(self.time.now()) < 60 {
-            credentials = try await self.renew(credentials, api)
+            credentials = try await self.renew(credentials)
         }
         do {
-            return try await api.webSocketRequest(credentials)
+            return try await self.api.webSocketRequest(credentials)
         } catch is ServerAPI.SessionExpired {
             // Sooner than this device's clock says.
-            return try await api.webSocketRequest(self.renew(credentials, api))
+            return try await self.api.webSocketRequest(self.renew(credentials))
         }
     }
 
-    private func renew(_ credentials: ServerCredentials, _ api: ServerAPI) async throws -> ServerCredentials {
+    private func renew(_ credentials: ServerCredentials) async throws -> ServerCredentials {
         let token: AccessToken
         do {
-            token = try await api.accessToken(AccessTokenRequest(.accessToken(credentials.accessToken)), key: credentials.key)
+            token = try await self.api.accessToken(AccessTokenRequest(.accessToken(credentials.accessToken)), key: credentials.key)
         } catch is ServerAPI.SessionExpired {
             throw ServerError.credentialRejected
         }
@@ -225,7 +220,7 @@ public actor ServerConnection {
     /// Asks once. A call is never sent again by itself, also not after a reconnect: a command could be carried out twice.
     /// Cancelling the task ends the wait, not the work of the server.
     ///
-    /// Throws `CallError`, an `RPCFailure` of the server, or a `DecodingError`.
+    /// Throws `CallError`, an `RPCFailure` of the server, a `DecodingError`, or a `CancellationError`.
     public func call<Call: RPCCall>(_ request: Call) async throws -> Call.Response {
         guard let session = self.session else { throw CallError.notConnected }
         let exit: RPCExit
@@ -234,8 +229,6 @@ public actor ServerConnection {
         } catch is RPCSession.Lost {
             throw CallError.connectionLost
         }
-        // Not stopped by us, so the server is shutting down.
-        if case let .failure(failure) = exit, failure.isInterruption { throw CallError.connectionLost }
         return try Call.response(from: exit)
     }
 
@@ -249,10 +242,10 @@ public actor ServerConnection {
         Subscription(connection: self, request: request)
     }
 
-    /// Waits for a session other than `lost`.
-    fileprivate func openSession(after lost: RPCSession?) async throws -> RPCSession {
+    /// Waits for a session other than `last`.
+    fileprivate func openSession(after last: RPCSession?) async throws -> RPCSession {
         while true {
-            if let session = self.session, session !== lost { return session }
+            if let session = self.session, session !== last { return session }
             try await self.sessionOpened.value()
         }
     }
@@ -269,7 +262,7 @@ public enum CallError: Error, Hashable, Sendable {
 /// and only then does a lost stream start again. So save an item, and the cursor with it, before going on to the next.
 ///
 /// Ends if the server ends the stream. Throws an `RPCFailure` if it refuses it, a `DecodingError` for a snapshot that cannot
-/// be read, and what `request` throws. A lost connection is none of these. Nothing is asked of the server before the first
+/// be read, a `CancellationError`, and what `request` throws. A lost connection is none of these. Nothing is asked of the server before the first
 /// item is, and once the loop over it is left, the server is told to stop.
 public struct Subscription<Request: RPCStream>: AsyncSequence, Sendable {
     public typealias Element = Request.Item
@@ -285,7 +278,8 @@ public struct Subscription<Request: RPCStream>: AsyncSequence, Sendable {
         fileprivate let subscription: Subscription
         private var items: ArraySlice<JSONValue> = []
         private var stream: Stream?
-        private var lost: RPCSession?
+        /// Of the last stream.
+        private var lastSession: RPCSession?
         private var isFinished = false
 
         fileprivate init(subscription: Subscription) {
@@ -315,9 +309,9 @@ public struct Subscription<Request: RPCStream>: AsyncSequence, Sendable {
                         self.isFinished = true
                     }
                 } else {
-                    let session = try await self.subscription.connection.openSession(after: self.lost)
+                    let session = try await self.subscription.connection.openSession(after: self.lastSession)
                     let request = try await self.subscription.request()
-                    self.lost = session
+                    self.lastSession = session
                     self.stream = Stream(session: session, id: try await session.open(request))
                 }
             } catch is RPCSession.Lost {

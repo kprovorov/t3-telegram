@@ -1,7 +1,7 @@
 # AgentsConnection
 
-Pairing with T3 Code servers, their tokens, and one connection to each that reconnects by itself. No UI. Foundation and
-CryptoKit only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKit`. The wire types are in
+Pairing with T3 Code servers, their tokens, and one connection to each that reconnects by itself. No UI. Foundation,
+CryptoKit and Security only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKit`. The wire types are in
 [`AgentsProtocol`](../AgentsProtocol/CLAUDE.md), the overall design in
 [`docs/agents-client/architecture.md`](../../../docs/agents-client/architecture.md).
 
@@ -32,7 +32,7 @@ CryptoKit only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKit
 - **No token, ticket, pairing code or content in a log or an error.** They are `Secret`s, requests print as their method
   and path, and the errors of `URLSession` (which name the URL, and so the ticket) do not leave `URLSessionTransport`.
 - **Only the server's own word ends a pairing.** `needsPairing` follows a refusal of the credentials, or that there are
-  none. A locked Keychain, a wrong clock, another server at the address or no answer are all `offline`, and are retried.
+  none that could ever be read. A locked Keychain, a wrong clock, another server at the address or no answer are all `offline`, and are retried.
 - `FakeServer` in the tests checks proofs, codes, tokens and tickets by itself, not with the code under test. Time stands
   still in the tests until they move `TestClock`.
 
@@ -49,10 +49,12 @@ CryptoKit only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKit
 - A proof is good once, and for 5 minutes around the server's clock.
 - `/api/auth/websocket-ticket/rpc` gives a ticket bound to the key; the plain path does so for bearer sessions.
 - The protocol version is checked before the ticket, so an incompatible server answers 426 whoever asks.
-- A server that stops ends its streams with an `Interrupt` first and closes the socket after. A stream interrupted by
-  somebody else is a lost connection, not an error.
+- A server that stops ends its streams with an `Interrupt` first and closes the socket after. An interrupt that we did not
+  ask for therefore ends the connection, which then comes back with all streams.
+- It sends up to 8 chunks of a session, the session list or the configuration ahead. Each `Ack` makes room for one, so
+  every chunk needs its own, also in a burst.
 - The server counts a `subscribeThread` stream as somebody looking at the session. `Subscription` interrupts the ones
   nobody reads any more.
-- A frame that takes longer than 30 seconds to arrive counts as silence, and so as a lost connection, because nothing else
-  can come in meanwhile. Open long sessions in pages.
+- With `frameParts` in the URL it splits frames of more than 48 KB into parts, which start with U+001E, but for the last.
+  Each part counts as a sign of life. Without them a snapshot on a slow network looks like a dead socket, for ever.
 - An idle server sends a `Pong` every 20 seconds, unasked.

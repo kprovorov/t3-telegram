@@ -40,6 +40,7 @@ extension ServerCredentials {
         let expiresAt: Date
     }
 
+    /// Reads what `dataToStore` wrote.
     public init(stored data: Data) throws {
         let stored = try JSONDecoder().decode(Stored.self, from: data)
         self.key = try ProofKey(rawRepresentation: stored.key)
@@ -47,6 +48,7 @@ extension ServerCredentials {
         self.expiresAt = stored.expiresAt
     }
 
+    /// All of it, unprotected. Only for a safe place.
     public func dataToStore() throws -> Data {
         try JSONEncoder().encode(
             Stored(key: self.key.rawRepresentation, accessToken: self.accessToken.value, expiresAt: self.expiresAt)
@@ -56,7 +58,8 @@ extension ServerCredentials {
 
 /// Keeps the credentials of each server. Called from any thread.
 public protocol CredentialStore: Sendable {
-    /// Nil only if there are none. If they cannot be read now, as in a locked Keychain, throw: nil means pairing again.
+    /// Nil only if there are none, or none that can ever be read. If they cannot be read now, as in a locked Keychain,
+    /// throw: nil means pairing again.
     func credentials(for server: ServerId) throws -> ServerCredentials?
     /// Nil removes them.
     func setCredentials(_ credentials: ServerCredentials?, for server: ServerId) throws

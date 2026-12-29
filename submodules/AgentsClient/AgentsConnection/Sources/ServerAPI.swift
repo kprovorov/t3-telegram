@@ -10,12 +10,14 @@ struct ServerAPI: Sendable {
     let transport: Transport
     let time: TimeSource
 
-    /// Asked first, before anything secret is sent: an address can belong to another machine on another network.
-    func environment() async throws -> EnvironmentDescriptor {
+    /// Asked first, before anything secret is sent: an address can belong to another machine on another network. Makes sure
+    /// that it is the `expected` server, if there is one, and speaks our version.
+    func environment(expected: ServerId? = nil) async throws -> EnvironmentDescriptor {
         let environment = try await self.send(
             HTTPRequest(method: "GET", url: self.address.url(path: EnvironmentDescriptor.path)),
             as: EnvironmentDescriptor.self
         )
+        if let expected, environment.environmentId != expected.description { throw ServerError.anotherServer }
         guard environment.orchestrationProtocolVersion == OrchestrationProtocol.version else {
             throw ServerError.unsupportedVersion(environment.orchestrationProtocolVersion)
         }
@@ -52,6 +54,8 @@ struct ServerAPI: Sendable {
         let url = self.address.url(path: "/ws", query: [
             URLQueryItem(name: "orchestrationProtocol", value: String(OrchestrationProtocol.version)),
             URLQueryItem(name: "wsTicket", value: ticket.value),
+            // Large frames in parts of 48 KB. See `RPCSession`.
+            URLQueryItem(name: "frameParts", value: "1"),
         ])
         return HTTPRequest(method: "GET", url: url, headers: [
             "DPoP": try credentials.key.proof(method: "GET", url: url, token: ticket, date: self.time.now()),

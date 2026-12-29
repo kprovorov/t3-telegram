@@ -3,12 +3,19 @@ import Foundation
 
 /// How the server lists this device under its paired clients. A label given to `t3 pair` wins over ours.
 public struct DeviceDescription: Hashable, Sendable {
+    public enum Kind: String, Sendable {
+        case mobile
+        case tablet
+        case desktop
+        case bot
+        case unknown
+    }
+
     public var label: String?
-    /// `mobile`, `tablet`, `desktop`, `bot` or `unknown`.
-    public var type: String
+    public var type: Kind
     public var os: String?
 
-    public init(label: String? = nil, type: String, os: String? = nil) {
+    public init(label: String? = nil, type: Kind, os: String? = nil) {
         self.label = label
         self.type = type
         self.os = os
@@ -20,7 +27,8 @@ extension PairingLink {
     static let scopes = ["orchestration:read", "orchestration:operate", "filesystem:read"]
 
     /// Spends the code for a session of this device, bound to a new key, and saves its credentials. Pairing with a server
-    /// again replaces them; call `resume()` on its `ServerConnection` then. Throws `ServerError`.
+    /// again replaces them; call `resume()` on its `ServerConnection` then. Throws `ServerError` and
+    /// `CancellationError`.
     public func pair(
         as device: DeviceDescription,
         credentials: CredentialStore,
@@ -34,7 +42,7 @@ extension PairingLink {
         let environment = try await api.environment()
         let server = PairedServer(id: ServerId(environment.environmentId), label: environment.label, address: self.address)
 
-        // The code works once, so find out first whether the store does.
+        // The code works once, so do not spend it while the store is locked.
         do {
             _ = try store.credentials(for: server.id)
         } catch {
@@ -46,7 +54,7 @@ extension PairingLink {
                 .pairingCode(self.code),
                 scopes: Self.scopes,
                 clientLabel: device.label,
-                clientDeviceType: device.type,
+                clientDeviceType: device.type.rawValue,
                 clientOS: device.os
             ),
             key: key

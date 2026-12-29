@@ -4,6 +4,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// The real network. Keeps no cookies and no cache, and follows no redirects.
+///
 /// The errors of `URLSession` name the URL that failed, and that of a WebSocket has a ticket in it. They stay in this file.
 public final class URLSessionTransport: Transport {
     private struct Failure: Error {}
@@ -34,7 +36,7 @@ public final class URLSessionTransport: Transport {
         url.scheme = url.scheme == "https" ? "wss" : "ws"
         request.url = url.url
         let task = self.session.webSocketTask(with: request)
-        // The default of 1 MB is less than the snapshot of a long session.
+        // For a server that does not send large frames in parts. The default is 1 MB.
         task.maximumMessageSize = 64 << 20
         task.resume()
         return Channel(task: task)

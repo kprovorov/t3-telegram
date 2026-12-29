@@ -15,11 +15,15 @@ final class TestClock: @unchecked Sendable {
     private var time = Date(timeIntervalSince1970: 1_800_000_000)
     private var sleepers: [Sleeper] = []
     private var chance = 1.0
+    private var begun = 0
 
     var now: Date { self.lock.withLock { self.time } }
 
     /// How long everything that sleeps now was told to sleep.
     var sleeps: [TimeInterval] { self.lock.withLock { self.sleepers.map(\.seconds) } }
+
+    /// How many sleeps there have been, also those that ended.
+    var sleepCount: Int { self.lock.withLock { self.begun } }
 
     /// What `random` returns from now on.
     func setChance(_ chance: Double) {
@@ -60,6 +64,7 @@ final class TestClock: @unchecked Sendable {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let isCancelled: Bool = self.lock.withLock {
+                    self.begun += 1
                     if Task.isCancelled { return true }
                     self.sleepers.append(Sleeper(id: id, seconds: seconds, end: self.time.addingTimeInterval(seconds), continuation: continuation))
                     return false
@@ -93,4 +98,11 @@ func eventually(
         }
         try await Task.sleep(nanoseconds: 1_000_000)
     }
+}
+
+/// All that a careless log line could print.
+func dumped<Value>(_ value: Value) -> String {
+    var text = "\(value) \(String(reflecting: value)) "
+    dump(value, to: &text)
+    return text
 }

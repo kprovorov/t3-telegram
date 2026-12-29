@@ -6,16 +6,12 @@ import Security
 /// Keeps credentials in this device's Keychain. They never sync and are not in a backup that another device can restore,
 /// and they can be read while the device is locked, once it has been unlocked after a restart.
 public struct KeychainCredentialStore: CredentialStore {
+    /// What the Keychain answered.
     public struct Failure: Error, Equatable {
         public let status: OSStatus
     }
 
-    private let service: String
-
-    /// Items of different services are apart from each other.
-    public init(service: String = "agents-server") {
-        self.service = service
-    }
+    public init() {}
 
     public func credentials(for server: ServerId) throws -> ServerCredentials? {
         var query = self.item(server)
@@ -50,7 +46,7 @@ public struct KeychainCredentialStore: CredentialStore {
     private func item(_ server: ServerId) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: self.service,
+            kSecAttrService as String: "agents-server",
             kSecAttrAccount as String: server.description,
         ]
     }

@@ -20,7 +20,7 @@ final class ServerConnectionTests: XCTestCase {
     private func paired(with server: FakeServer? = nil, store: CredentialStore? = nil) async throws -> ServerConnection {
         let server = server ?? self.server!
         let paired = try await server.link.pair(
-            as: DeviceDescription(type: "mobile"), credentials: self.store, transport: server, time: self.clock.source
+            as: DeviceDescription(type: .mobile), credentials: self.store, transport: server, time: self.clock.source
         )
         let connection = ServerConnection(server: paired, credentials: store ?? self.store, transport: server, time: self.clock.source)
         self.open.append(connection)
@@ -90,6 +90,14 @@ final class ServerConnectionTests: XCTestCase {
         XCTAssertEqual(self.server.now.log, ["GET /.well-known/t3/environment"])
     }
 
+    /// Not `unsupportedServer`, which would wait for the user although only the network is another one.
+    func testAnotherServerOfAnotherVersionIsStillAnotherServer() async throws {
+        let connection = try await self.paired()
+        self.server.change { $0.environmentId = "environment-9"; $0.protocolVersion = 1 }
+        await connection.resume()
+        try await self.expect(connection, .offline(.anotherServer))
+    }
+
     // MARK: Retrying
 
     func testWaitsLongerAfterEachFailureUpToAMinute() async throws {
@@ -143,10 +151,37 @@ final class ServerConnectionTests: XCTestCase {
         try await self.expect(connection, .connected)
     }
 
+    /// As when the network changed: the old attempt may hang on the network that is gone.
+    func testResumeReplacesAnAttemptThatHangs() async throws {
+        let connection = try await self.paired()
+        self.server.change { $0.isSilent = true; $0.log = [] }
+        await connection.resume()
+        try await eventually("attempt") { self.server.now.log.count == 1 }
+        await connection.resume()
+        try await eventually("new attempt") { self.server.now.log.count == 2 }
+        self.server.change { $0.isSilent = false }
+        try await self.expect(connection, .connected)
+        XCTAssertEqual(self.server.now.sockets.count, 1)
+    }
+
+    func testAPartOfALargeFrameIsASignOfLife() async throws {
+        let (_, socket) = try await self.connected()
+        for _ in 1...3 {
+            try await eventually("sleep") { self.clock.sleeps == [15] }
+            socket.emit("\u{1e}[")
+            try await eventually("part") { socket.isDrained }
+            try await self.clock.pass(15)
+        }
+        XCTAssertEqual(socket.pingCount, 1, "The one that opened the connection")
+    }
+
     func testNoticesASilentConnection() async throws {
         let (connection, socket) = try await self.connected()
+        try await eventually("sleep") { self.clock.sleeps == [15] }
+        let sleepCount = self.clock.sleepCount
         try await self.clock.pass(15)
         try await eventually("ping") { socket.pingCount == 2 }
+        try await eventually("answer, and the next sleep") { self.clock.sleepCount == sleepCount + 2 && self.clock.sleeps == [15] }
         try await self.expect(connection, .connected)
 
         self.server.change { $0.isSilent = true }
@@ -235,6 +270,32 @@ final class ServerConnectionTests: XCTestCase {
         XCTAssertFalse(socket.isOpen)
     }
 
+    /// On a slow network a new request takes as long as the answer on the socket.
+    func testOnReturnKeepsAConnectionThatAnswersLate() async throws {
+        let (connection, socket) = try await self.connected()
+        self.server.change { $0.isSilent = true; $0.log = [] }
+        await connection.resume()
+        try await self.clock.pass(3)
+        try await eventually("request beside the socket") { self.server.now.log == ["GET /.well-known/t3/environment"] }
+        socket.emit(#"{"_tag":"Pong"}"#)
+        try await eventually("pong") { socket.isDrained }
+        self.server.change { $0.isSilent = false }
+        try await eventually("end of the check") { self.clock.sleeps == [15] }
+        try await self.expect(connection, .connected)
+        XCTAssertTrue(socket.isOpen)
+    }
+
+    func testADropLongAfterAReturnStillWaitsBeforeItRetries() async throws {
+        let (connection, socket) = try await self.connected()
+        await connection.resume()
+        try await eventually("ping") { socket.pingCount == 2 }
+        try await eventually("end of the check") { self.clock.sleeps == [15] }
+        socket.drop()
+        try await self.expect(connection, .offline(.unreachable))
+        try await self.clock.pass(2)
+        try await self.expect(connection, .connected)
+    }
+
     // MARK: Renewal
 
     func testRenewsATokenThatIsAboutToExpire() async throws {
@@ -305,7 +366,7 @@ final class ServerConnectionTests: XCTestCase {
             $0.codes["WXYZ2345ABCD"] = self.clock.now.addingTimeInterval(300)
         }
         let link = try XCTUnwrap(PairingLink("\(self.server.address)/pair#token=WXYZ2345ABCD"))
-        _ = try await link.pair(as: DeviceDescription(type: "mobile"), credentials: self.store, transport: self.server, time: self.clock.source)
+        _ = try await link.pair(as: DeviceDescription(type: .mobile), credentials: self.store, transport: self.server, time: self.clock.source)
         await connection.resume()
         try await self.expect(connection, .connected)
     }
@@ -401,24 +462,10 @@ final class ServerConnectionTests: XCTestCase {
 
     func testNothingThatIsPrintedHoldsASecret() async throws {
         let (connection, _) = try await self.connected()
-        var texts: [String] = []
-        dump(connection, to: &texts[append: ""])
-        dump(self.store, to: &texts[append: ""])
-        dump(self.server.link, to: &texts[append: ""])
         XCTAssertGreaterThan(self.server.now.secrets.count, 2)
-        for secret in self.server.now.secrets {
-            for text in texts { XCTAssertFalse(text.contains(secret), text) }
+        for text in [dumped(connection), dumped(self.store), dumped(self.server.link)] {
+            for secret in self.server.now.secrets { XCTAssertFalse(text.contains(secret), text) }
         }
-    }
-}
-
-extension Array {
-    fileprivate subscript(append element: Element) -> Element {
-        mutating get {
-            self.append(element)
-            return element
-        }
-        set { self[self.count - 1] = newValue }
     }
 }
 
