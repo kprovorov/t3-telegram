@@ -86,7 +86,8 @@ their real models: the dictation's language choice, coordinator and replayed cli
 `//Tests/WatchAppModel:WatchAppModelTests` (the embedded watch app's message model, `Telegram/CLAUDE.md`),
 `//submodules/TelegramUI/Components/ChatList/ChatListV2Model:ChatListV2ModelTests` (chat list v2's rules),
 `//submodules/TelegramUI/Components/MediaEditor/StoryCaptionsModel:StoryCaptionsModelTests` (story captions' phrasing and wrapping),
-`//submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests` (the concurrent audio session's policy).
+`//submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests` (the concurrent audio session's policy),
+`//submodules/AgentsClient/AgentsProtocol:AgentsProtocolTests` (T3 Code's wire protocol; also `swift test` there, on Linux too).
 
 **App-side `ios_unit_test` targets**, each run via `--target` (what each one pins, and what app code can and cannot do
 in a test process: [`docs/app-unit-tests.md`](docs/app-unit-tests.md)): `//submodules/TextFormat:TextFormatTests`,
@@ -374,6 +375,9 @@ subsystem from elsewhere.
   resources not shipped): `submodules/TelegramUI/Components/Chat/ChatCompanion/CLAUDE.md`.
 - **Story captions** (word-timed subtitles in stories: asset-time timings, one renderer for preview and export, the
   transcription job, the DEBUG fixture): `submodules/TelegramUI/Components/MediaEditor/CLAUDE.md`.
+- **Agent sessions (T3 Code)**: the wire protocol, its recorder and recordings:
+  `submodules/AgentsClient/AgentsProtocol/CLAUDE.md`; the design:
+  [`docs/agents-client/architecture.md`](docs/agents-client/architecture.md).
 - **Smaller ones**: links with a login part (`submodules/UrlWhitelist/`), the code-block highlighter's recursion bound
   (`third-party/libprisma/`), an Apple Metal binary-archive bug (`submodules/MetalEngine/`), wallpaper soft light
   (`submodules/GradientBackground/`), app-side tests ([`docs/app-unit-tests.md`](docs/app-unit-tests.md)), VoiceOver

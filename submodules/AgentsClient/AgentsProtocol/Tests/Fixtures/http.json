@@ -1,0 +1,256 @@
+{
+  "environment": {
+    "request": {
+      "method": "GET",
+      "path": "/.well-known/t3/environment",
+      "headers": {}
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "environmentId": "31c5f187-4070-4c9f-a4f3-768418dcc4f9",
+        "label": "test-machine",
+        "platform": {
+          "os": "linux",
+          "arch": "x64",
+          "machine": "cloud"
+        },
+        "serverVersion": "0.1.18",
+        "orchestrationProtocolVersion": 2,
+        "databaseMigration": 185,
+        "capabilities": {
+          "repositoryIdentity": true,
+          "connectionProbe": true,
+          "accessTokenRenewal": true,
+          "sessionKeyPairing": true,
+          "attachmentUploads": true,
+          "questionAttachments": true,
+          "fileAttachments": {
+            "maxUploadBytes": 52428800
+          },
+          "pullRequests": true,
+          "pullRequestChecks": true,
+          "issues": true,
+          "sideChats": true,
+          "vcsBranchStatus": true,
+          "inlineMessageContext": true,
+          "requiredWorktreeBootstrap": true,
+          "worktreeLaunchWithoutBaseRef": true,
+          "threadSettlement": true,
+          "threadAutoSettlement": true,
+          "storageCleanup": true,
+          "storageCleanupRun": true,
+          "deleteOldToolCalls": true,
+          "databaseStorage": true,
+          "otlpEndpointCheck": true,
+          "textGeneratorUpdates": true,
+          "agentMcpServerUpdates": true,
+          "projectMcpServerEdits": true,
+          "secretSourceCheck": true,
+          "projectWorktreeCleanup": true,
+          "settledWorktreeCleanup": true,
+          "worktreesDirectory": true,
+          "fastWorktreeCheckout": true,
+          "createWorktreeAhead": true,
+          "threadAutoSettlementScope": true,
+          "threadRestartContinuation": true,
+          "projectSettingsOverrides": true,
+          "projectProviderInstanceOverrides": true,
+          "threadSnooze": true,
+          "threadForceStop": true,
+          "hostPressure": true,
+          "environmentThemes": true,
+          "usageLimitSources": true,
+          "providerWorkspaceSnapshotsOnDemand": true,
+          "modelCatalogRefresh": true,
+          "usagePriceOverrides": true,
+          "usageModelAliases": true,
+          "threadPinning": true,
+          "threadPinReorder": true,
+          "threadActiveReorder": true,
+          "threadAutoSettleOptOut": true,
+          "threadProjectFromScratch": true,
+          "threadTitleRegeneration": true,
+          "threadVisitedTracking": true,
+          "threadPullRequestLinking": true,
+          "serverResolvedCommandContext": true,
+          "threadStop": true,
+          "localServerStop": true,
+          "previewTunnelSetting": true,
+          "threadPullRequests": true,
+          "threadPullRequestWatch": true,
+          "pullRequestStackActions": true,
+          "npmReleaseLookup": true,
+          "serverInstallation": {
+            "kind": "t3-launcher",
+            "launcher": "/home/user/.local/bin/t3",
+            "baseDir": "/home/user/.t3"
+          },
+          "agentActivityPublishing": false,
+          "projectCloneTracking": true,
+          "projectOrganization": true,
+          "threadWorkspaceMoves": true,
+          "ignoredFileListing": true,
+          "ignoredFileSearch": true,
+          "base64FileTransfer": true,
+          "windowsDrivePaths": false,
+          "environmentIcon": true,
+          "environmentName": true,
+          "commandOutputStreaming": true,
+          "serverBrowser": true,
+          "peerLinks": true,
+          "threadHandoffBlocked": true,
+          "threadGroups": true,
+          "mcpModeLimitHeader": true,
+          "linkFence": true,
+          "linkThreadStream": true,
+          "linkClientPairing": true,
+          "linkPairingForLink": true,
+          "runScopedThreadWait": true,
+          "threadImport": true,
+          "mcpApprovalCodes": true,
+          "peerLinkPairingCodes": true,
+          "mcpHostedApproval": true,
+          "triage": true,
+          "oneTimeSchedules": true,
+          "freshContext": true,
+          "scheduledTaskThreadModes": true,
+          "scheduledTaskSendMode": true,
+          "scheduledTaskGateScripts": true,
+          "voiceTranscription": true,
+          "cloudVoiceTranscription": true,
+          "voicePcm16": true,
+          "voiceM4a": "passthrough",
+          "shellThreadFamilies": true,
+          "shellOlderSettled": true,
+          "wrappedHistory": true,
+          "htmlPreviewTheme": true,
+          "linkedThreadRefreshes": true,
+          "agentFeedback": true,
+          "telemetryTiers": true,
+          "issueLinkedThreads": true,
+          "reviewFileGroups": true,
+          "gitLabIssueSummaries": true,
+          "issueTrackerAccounts": true,
+          "cloudMintKeyManifests": true,
+          "wsAckWindow": 4
+        }
+      }
+    }
+  },
+  "token": {
+    "request": {
+      "method": "POST",
+      "path": "/oauth/token",
+      "headers": {
+        "content-type": "application/x-www-form-urlencoded"
+      },
+      "form": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=PAIRINGCODE2&subject_token_type=urn%3At3%3Aparams%3Aoauth%3Atoken-type%3Aenvironment-bootstrap&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&client_label=Recorder&client_device_type=mobile&client_os=iOS"
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "access_token": "access-token",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "token_type": "Bearer",
+        "expires_in": 2591999,
+        "scope": "orchestration:read orchestration:operate settings:write providers:manage environment:maintain preview:operate diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write relay:read access:read access:write relay:write"
+      }
+    }
+  },
+  "tokenCodeUsed": {
+    "request": {
+      "method": "POST",
+      "path": "/oauth/token",
+      "headers": {
+        "content-type": "application/x-www-form-urlencoded"
+      },
+      "form": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=PAIRINGCODE2&subject_token_type=urn%3At3%3Aparams%3Aoauth%3Atoken-type%3Aenvironment-bootstrap&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&client_label=Recorder&client_device_type=mobile&client_os=iOS"
+    },
+    "response": {
+      "status": 401,
+      "json": {
+        "_tag": "EnvironmentAuthInvalidError",
+        "code": "auth_invalid",
+        "reason": "invalid_credential",
+        "traceId": "9e8c66be18091f28998d9c40128318e1"
+      }
+    }
+  },
+  "ticket": {
+    "request": {
+      "method": "POST",
+      "path": "/api/auth/websocket-ticket",
+      "headers": {
+        "authorization": "Bearer access-token"
+      }
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "ticket": "websocket-ticket",
+        "expiresAt": "2026-12-29T20:48:08.660Z"
+      }
+    }
+  },
+  "ticketUnauthorized": {
+    "request": {
+      "method": "POST",
+      "path": "/api/auth/websocket-ticket",
+      "headers": {
+        "authorization": "Bearer wrong"
+      }
+    },
+    "response": {
+      "status": 401,
+      "json": {
+        "_tag": "EnvironmentAuthInvalidError",
+        "code": "auth_invalid",
+        "reason": "invalid_credential",
+        "traceId": "acc02d2ae03fb2458e3ed0cb7dd6a8a1"
+      }
+    }
+  },
+  "pairingToken": {
+    "request": {
+      "method": "POST",
+      "path": "/api/auth/pairing-token",
+      "headers": {
+        "authorization": "Bearer access-token",
+        "content-type": "application/json"
+      },
+      "json": {
+        "label": "Second phone",
+        "scopes": [
+          "orchestration:read"
+        ]
+      }
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "id": "bfe40cb4-bc7c-49c4-a271-2c2cb1d94055",
+        "credential": "PAIRINGCODE3",
+        "label": "Second phone",
+        "expiresAt": "2026-12-29T20:48:08.684Z"
+      }
+    }
+  },
+  "protocolIncompatible": {
+    "request": {
+      "method": "GET",
+      "path": "/ws?orchestrationProtocol=1",
+      "headers": {
+        "authorization": "Bearer access-token"
+      }
+    },
+    "response": {
+      "status": 426,
+      "json": {
+        "code": "orchestration_protocol_incompatible",
+        "message": "Update this client to one that supports orchestration protocol 2.",
+        "orchestrationProtocolVersion": 2
+      }
+    }
+  }
+}
