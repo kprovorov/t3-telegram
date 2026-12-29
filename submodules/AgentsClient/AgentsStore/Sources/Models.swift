@@ -39,6 +39,9 @@ public struct SessionSummary: Hashable, Sendable {
     public let draft: String?
     /// A run finished since the user last looked, here or in another app.
     public let isUnread: Bool
+    /// The server has the session no more: it was deleted, or the server was restored from an older backup. The row is here
+    /// for the draft. Let the user copy it, and end with `removeSession` or by emptying the draft.
+    public let isGoneFromServer: Bool
 
     public var lastActivityAt: Date { self.shell.lastActivityAt }
 }
@@ -70,14 +73,29 @@ public struct SessionContent: Codable, Hashable, Sendable {
 }
 
 /// What to do with the subscription after its items were taken in.
-public enum Applied: Sendable {
+public enum Applied: Hashable, Sendable {
     /// Go on.
     case upToDate
+    /// Go on, and ask the server which of the sessions that left its list still exist.
+    case needsExistenceCheck(ExistenceCheck)
     /// Something the server sent earlier is missing, so nothing more of this subscription is taken in. What was there
     /// stays readable. End the subscription and start another one from the store's cursor, which is then nil.
     case needsNewSubscription
-    /// The session was deleted on the server, and now is here too. End the subscription.
+    /// The session was deleted on the server, and now is here too, but for an unsent draft. End the subscription.
     case sessionDeleted
+}
+
+/// Sessions that left the server's list, which means archived or deleted. Send `request` to the server and give what it answers
+/// to `AgentsStore.apply(_:to:)`. If there is no answer, whatever the reason, do nothing: everything stays, and the store
+/// brings the question up again.
+public struct ExistenceCheck: Hashable, Sendable {
+    public let server: ServerId
+    public let threads: [ThreadId]
+    /// Of the list, when this came up. An answer that comes in during the next one may be from a server that was restored from
+    /// a backup in between, and does not count.
+    let subscription: UUID
+
+    public var request: GetThreadTitles { GetThreadTitles(threadIds: self.threads) }
 }
 
 /// Why the store refused a call.

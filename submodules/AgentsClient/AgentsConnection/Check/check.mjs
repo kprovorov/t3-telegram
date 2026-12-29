@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Runs `agents-check` against a real T3 Code server: pairing, the live session list, a restart of the server, renewal, and
-// a device that is no longer allowed in.
+// Runs `agents-check` against a real T3 Code server: pairing, the live session list, a restart of the server, renewal,
+// sessions that another client archives or deletes, a server restored from a backup, and a device that is no longer
+// allowed in.
 //
 //   node Check/check.mjs --t3 <path to a T3 Code executable>
 //
 // The server is a throwaway one (`AgentsProtocol/Recorder/server.mjs`). Any T3 Code already running here is left alone.
 
 import { execFileSync, spawn } from "node:child_process";
+import { cpSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -35,7 +37,7 @@ class Client {
     this.lines = [];
     this.position = 0;
     this.look = () => {};
-    this.process = spawn(executable, { stdio: ["pipe", "pipe", "inherit"] });
+    this.process = spawn(executable, ["--store", join(sandbox.root, `store-of-${name}`)], { stdio: ["pipe", "pipe", "inherit"] });
     createInterface({ input: this.process.stdout }).on("line", (line) => {
       console.log(`${name} | ${line}`);
       this.lines.push(line);
@@ -82,8 +84,14 @@ async function check() {
   const port = await freePort();
   server = await sandbox.startServer(port);
   sandbox.runT3("project", "add", "--base-dir", sandbox.base, "--title", "Sample project", sandbox.project);
-  const link = sandbox.runT3("pair", "--base-dir", sandbox.base, "--ttl", "5m").match(/https?:\/\/\S+#token=(\w+)/);
-  if (link === null) throw new Error("`t3 pair` printed no pairing URL");
+  const codes = [];
+  const newLink = () => {
+    const link = sandbox.runT3("pair", "--base-dir", sandbox.base, "--ttl", "5m").match(/https?:\/\/\S+#token=(\w+)/);
+    if (link === null) throw new Error("`t3 pair` printed no pairing URL");
+    codes.push(link[1]);
+    return link;
+  };
+  const link = newLink();
 
   console.log("\n# Pairs, and shows the list as it changes");
   const phone = new Client("phone", link[0]);
@@ -113,12 +121,69 @@ async function check() {
   await phone.expect(["credentials saved", "asking for what is new"], { never: "snapshot" });
   await phone.expect(["session: Explain it again [completed]"], { never: "snapshot" });
 
+  console.log("\n# Another app archives a session and deletes one: only the deleted one goes");
+  const [greeting, again, later] = ["Explain the greeting", "Explain it again", "Explain it later"];
+  const other = new Client("other", newLink()[0]);
+  clients.push(other);
+  await other.expect(["up to date: 2 sessions"]);
+  for (const title of [greeting, again]) {
+    phone.send(`open ${title}`);
+    await phone.expect([`content of ${title}: stored`]);
+  }
+  other.send(`archive ${greeting}`);
+  await phone.expect([`session: ${greeting} left the list`, "asked for 1 sessions that left the list: 1 exist"]);
+  other.send(`delete ${again}`);
+  await phone.expect([`session: ${again} left the list`, "asked for 1 sessions that left the list: 0 exist"]);
+  phone.send(`look ${greeting}`);
+  await phone.expect([`content of ${greeting}: stored`]);
+  phone.send(`look ${again}`);
+  await phone.expect([`content of ${again}: none`]);
+
+  console.log("\n# Deleted while the phone was away and the server restarted: goes too, and an unsent draft stays");
+  other.send(`new ${later}`);
+  await phone.expect([`session: ${later} [completed]`]);
+  phone.send(`open ${later}`);
+  phone.send(`draft ${later}`);
+  phone.send("suspend");
+  await phone.expect([`content of ${later}: stored`, `draft of ${later}: Unsent`, "state: offline(nil)"]);
+  other.send(`delete ${later}`);
+  await other.expect([`deleted: ${later}`]);
+  await server.stop();
+  server = await sandbox.startServer(port);
+  phone.send("resume");
+  await phone.expect(["asked for 1 sessions that left the list: 0 exist", `session: ${later} is gone from the server, draft: Unsent`], {
+    never: "snapshot",
+  });
+  phone.send(`look ${later}`);
+  phone.send(`discard ${later}`);
+  await phone.expect([`content of ${later}: none`, `draft of ${later}: none`, `session: ${later} left the list`]);
+
+  console.log("\n# The server is restored from a backup and does not know the newest session: it stays");
+  const [data, backup] = [join(sandbox.base, "userdata"), join(sandbox.root, "backup")];
+  await server.stop();
+  cpSync(data, backup, { recursive: true });
+  server = await sandbox.startServer(port);
+  await phone.expect(["asking for what is new", "up to date"]);
+  const newest = "Explain it after the backup";
+  phone.send(`new ${newest}`);
+  await phone.expect([`session: ${newest} [completed]`]);
+  phone.send(`open ${newest}`);
+  await phone.expect([`content of ${newest}: stored`]);
+  await server.stop();
+  rmSync(data, { recursive: true });
+  cpSync(backup, data, { recursive: true });
+  server = await sandbox.startServer(port);
+  await phone.expect(["snapshot", `session: ${newest} left the list`, "asked for 2 sessions that left the list: 1 exist"]);
+  phone.send(`look ${newest}`);
+  await phone.expect([`content of ${newest}: stored`]);
+
   console.log("\n# The server forgets the device");
-  const [{ sessionId }] = JSON.parse(sandbox.runT3("auth", "session", "list", "--json", "--base-dir", sandbox.base));
-  sandbox.runT3("auth", "session", "revoke", "--base-dir", sandbox.base, sessionId);
+  for (const { sessionId } of JSON.parse(sandbox.runT3("auth", "session", "list", "--json", "--base-dir", sandbox.base))) {
+    sandbox.runT3("auth", "session", "revoke", "--base-dir", sandbox.base, sessionId);
+  }
   await phone.expect(["state: needsPairing"]);
 
-  if (clients.some((client) => client.lines.some((line) => line.includes(link[1])))) throw new Error("the code was printed");
+  if (clients.some((client) => client.lines.some((line) => codes.some((code) => line.includes(code))))) throw new Error("the code was printed");
 }
 
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => cleanUp().then(() => process.exit(1)));

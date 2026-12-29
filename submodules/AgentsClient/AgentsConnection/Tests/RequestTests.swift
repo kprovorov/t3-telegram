@@ -71,6 +71,26 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(offline, "\(CallError.notConnected)")
     }
 
+    /// `AgentsStore` deletes the sessions that are missing from an answer, so a failure must not look like an empty one.
+    func testWithoutAnAnswerThereAreNoTitles() async throws {
+        let connection = self.connection!
+        let ask = { Task { "\(try await connection.call(GetThreadTitles(threadIds: ["a"])).titles)" } }
+        let offline = await self.outcome(ask())
+        XCTAssertEqual(offline, "\(CallError.notConnected)")
+
+        let socket = try await self.connect()
+        let refused = ask()
+        socket.fail(try await socket.request(1).id, #"{"_tag":"Fail","error":{"_tag":"TestError","message":"No"}}"#)
+        let unreadable = ask()
+        socket.succeed(try await socket.request(2).id, #"{"a":null}"#)
+        let lost = ask()
+        _ = try await socket.request(3)
+        socket.drop()
+        for call in [refused, unreadable, lost] {
+            guard case .failure = await call.result else { return XCTFail("got an answer") }
+        }
+    }
+
     /// The command may have been carried out, so sending it again is up to the user.
     func testACallIsNeverSentAgain() async throws {
         let socket = try await self.connect()

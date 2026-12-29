@@ -46,7 +46,8 @@ public enum ShellStreamItem: Hashable, Sendable {
     case snapshot(ShellSnapshot)
     /// Projects as in the last snapshot, now with their `repositoryIdentity`. Never a new list of projects.
     case repositoryIdentities([Project])
-    case synchronized(eventLogId: String?)
+    /// `throughSequence` is how far the replay went, also over changes that are not for the list. Nil if there was none.
+    case synchronized(eventLogId: String?, throughSequence: Int?)
     /// Nothing to show changed, but the cursor moved.
     case cursor(sequence: Int)
     case projectUpdated(sequence: Int, Project)
@@ -61,7 +62,8 @@ public enum ShellStreamItem: Hashable, Sendable {
     public var sequence: Int? {
         switch self {
         case let .snapshot(snapshot): return snapshot.snapshotSequence
-        case .repositoryIdentities, .synchronized: return nil
+        case .repositoryIdentities: return nil
+        case let .synchronized(_, sequence): return sequence
         case let .cursor(sequence), let .projectUpdated(sequence, _), let .projectRemoved(sequence, _),
              let .threadUpdated(sequence, _, _), let .threadPatched(sequence, _, _, _), let .threadRemoved(sequence, _, _):
             return sequence
@@ -73,6 +75,7 @@ public enum ShellStreamItem: Hashable, Sendable {
 extension ShellStreamItem: Decodable {
     private enum CodingKeys: String, CodingKey {
         case kind, sequence, location, snapshot, resolvedRepositoryIdentityRoots, eventLogId, project, projectId, thread, threadId, patch
+        case throughSequence
     }
 
     public init(from decoder: Decoder) throws {
@@ -89,7 +92,10 @@ extension ShellStreamItem: Decodable {
             let isDetail = container.contains(.resolvedRepositoryIdentityRoots)
             return isDetail ? .repositoryIdentities(snapshot.projects) : .snapshot(snapshot)
         case "synchronized":
-            return .synchronized(eventLogId: try container.decodeIfPresent(String.self, forKey: .eventLogId))
+            return .synchronized(
+                eventLogId: try container.decodeIfPresent(String.self, forKey: .eventLogId),
+                throughSequence: try container.decodeIfPresent(Int.self, forKey: .throughSequence)
+            )
         case "cursor":
             return .cursor(sequence: try field(.sequence))
         case "project.updated":
@@ -204,6 +210,31 @@ public struct ThreadShellPatch: Decodable, Hashable, Sendable {
     public func applied(to thread: ThreadShell) throws -> ThreadShell {
         let current = try JSONValue(encoding: thread).decode([String: JSONValue].self)
         return try JSONValue.object(current.merging(self.fields) { $1 }).decode(ThreadShell.self)
+    }
+}
+
+/// Asks which of these sessions still exist, and what they are called. `threadRemoved` does not tell an archived session from
+/// a deleted one; this does.
+public struct GetThreadTitles: RPCCall, Hashable {
+    public typealias Response = ThreadTitles
+    public static let tag = "orchestration.getThreadTitles"
+
+    private let threadIds: [ThreadId]
+
+    public init(threadIds: [ThreadId]) {
+        self.threadIds = threadIds
+    }
+}
+
+/// The sessions among those asked for that exist, archived ones included. Missing are the deleted ones, and those that the
+/// server never knew, as after it was restored from a backup.
+public struct ThreadTitles: Decodable, Hashable, Sendable {
+    public let titles: [ThreadId: String]
+
+    public init(from decoder: Decoder) throws {
+        // As a whole or not at all: a title that was left out would look like a deleted session.
+        let titles = try decoder.singleValueContainer().decode([String: String].self)
+        self.titles = Dictionary(uniqueKeysWithValues: titles.map { (ThreadId($0), $1) })
     }
 }
 

@@ -81,7 +81,7 @@ final class ResumeTests: StoreTestCase {
 
         _ = try await store.apply([
             .snapshot(try snapshot(of: [try shell("b")], at: 3, eventLogId: "new")),
-            .synchronized(eventLogId: nil),
+            .synchronized(eventLogId: nil, throughSequence: nil),
             .threadUpdated(sequence: 4, .known(.active), try shell("c")),
         ], from: "laptop")
         let earlier = try recorded(SubscribeThread.self, in: "streamed-reply")
@@ -109,7 +109,7 @@ final class ResumeTests: StoreTestCase {
         try await store.save()
 
         // First with something new before it, then with nothing but the name.
-        _ = try await store.apply([.cursor(sequence: 210), .synchronized(eventLogId: "next")], from: "laptop")
+        _ = try await store.apply([.cursor(sequence: 210), .synchronized(eventLogId: "next", throughSequence: nil)], from: "laptop")
         _ = try await store.apply([ThreadStreamItem.synchronized(eventLogId: "next")], to: greeting)
         try await store.save()
         for store in [store, try self.reopenStore()] {
@@ -124,10 +124,41 @@ final class ResumeTests: StoreTestCase {
         }
     }
 
+    /// Much of what happens on a server is not for the list. `synchronized` then says how far the replay went, and going on
+    /// from there spares the next reconnect the same replay.
+    func testAfterAQuietReplayTheListGoesOnFromItsEnd() async throws {
+        let store = try await self.openStore(with: Self.laptop)
+        _ = try await store.apply(try recorded(SubscribeShell.self, in: "quiet-replay"), from: "laptop")
+        let before = try await store.cursor(of: "laptop")
+        let replay = try recorded(SubscribeShell.self, in: "quiet-replay", 1)
+        guard case let .synchronized(_, throughSequence: end?) = replay.last else { return XCTFail("not a quiet replay") }
+
+        _ = try await store.apply(replay, from: "laptop")
+        try await store.save()
+        for store in [store, try self.reopenStore()] {
+            let cursor = try await store.cursor(of: "laptop")
+            XCTAssertEqual(cursor, StreamCursor(sequence: end, eventLogId: before?.eventLogId))
+            XCTAssertNotEqual(cursor, before)
+            // As the server answers it: nothing is left to replay.
+            _ = try await store.apply(try recorded(SubscribeShell.self, in: "quiet-replay", 2), from: "laptop")
+            let after = try await store.cursor(of: "laptop")
+            XCTAssertEqual(after, cursor)
+        }
+    }
+
+    func testTheEndOfAReplayNeverMovesTheListBack() async throws {
+        let store = try await self.openStore(with: Self.laptop)
+        try await self.list([try shell("a")], in: store, from: "laptop")
+        _ = try await store.apply([.cursor(sequence: 210), .synchronized(eventLogId: nil, throughSequence: 205)], from: "laptop")
+        let cursor = try await store.cursor(of: "laptop")
+        XCTAssertEqual(cursor, StreamCursor(sequence: 210, eventLogId: recordedLog))
+    }
+
     func testDamagedOrOutdatedFilesAreLoadedAnewAndTheDraftStays() async throws {
+        let version = #""version":\#(StoreFiles.cacheVersion)"#
         let damages: [(inout Data) -> Void] = [
             { $0.removeLast($0.count / 2) },
-            { $0 = Data(String(decoding: $0, as: UTF8.self).replacingOccurrences(of: #""version":1"#, with: #""version":0"#).utf8) },
+            { $0 = Data(String(decoding: $0, as: UTF8.self).replacingOccurrences(of: version, with: #""version":0"#).utf8) },
         ]
         for damage in damages {
             let store = try await self.openStore(with: Self.laptop)
@@ -137,7 +168,7 @@ final class ResumeTests: StoreTestCase {
             try await store.save()
 
             var damaged = 0
-            for file in try self.files() where try String(contentsOf: file, encoding: .utf8).contains(#""version":1"#) {
+            for file in try self.files() where try String(contentsOf: file, encoding: .utf8).contains(version) {
                 var data = try Data(contentsOf: file)
                 damage(&data)
                 try data.write(to: file)

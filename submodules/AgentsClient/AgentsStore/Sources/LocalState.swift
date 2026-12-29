@@ -19,8 +19,7 @@ struct LocalState: Codable {
         self.readThrough[id.description] = max(date, self.readThrough(id) ?? date)
     }
 
-    mutating func remove(_ id: ThreadId) {
-        self.drafts[id.description] = nil
+    mutating func removeReadState(of id: ThreadId) {
         self.readThrough[id.description] = nil
     }
 }

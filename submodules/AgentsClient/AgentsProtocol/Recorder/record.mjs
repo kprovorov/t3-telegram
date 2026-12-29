@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
@@ -347,6 +348,78 @@ async function record(port) {
   await list.item(fullListStream, "end of the second snapshot", (item) => item.kind === "synchronized");
   await list.interrupt(fullListStream);
   await list.close();
+
+  // A session archived and one deleted: the list says the same of both, the titles do not.
+  const leaving = await Connection.open("archive-and-delete.json", token);
+  const listOptions = { requestCompletionMarker: true, acceptShellDeltas: true };
+  const leavingStream = leaving.request("orchestration.subscribeShell", listOptions);
+  await leaving.item(leavingStream, "end of the snapshot", (item) => item.kind === "synchronized");
+  const removed = [];
+  for (const [title, type] of [["Archive me", "thread.archive"], ["Delete me", "thread.delete"]]) {
+    const { threadId: id } = await leaving.call("orchestration.launchThread", launch(projectId, model, title, PROMPTS.stream));
+    await leaving.item(leavingStream, "finished session", (item) =>
+      (item.threadId ?? item.thread?.id) === id && (item.patch ?? item.thread)?.status === "completed",
+    );
+    await leaving.call("orchestration.dispatchCommand", command(type, { threadId: id }));
+    await leaving.item(leavingStream, "end of the session", (item) => item.kind === "thread.removed" && item.threadId === id);
+    removed.push(id);
+  }
+  await leaving.call("orchestration.getThreadTitles", { threadIds: removed });
+  await leaving.interrupt(leavingStream);
+  await leaving.close();
+
+  // A list that missed only what a subagent wrote, which it does not show. Both agents then wait, so nothing follows.
+  const quiet = await Connection.open("quiet-replay.json", token);
+  const parent = await quiet.call("orchestration.launchThread", launch(projectId, model, "Delegate", PROMPTS.wait));
+  const hasText = (item) =>
+    item.projection?.messages.some((message) => message.role === "assistant") ||
+    (item.event?.type === "message.updated" && item.event.payload.role === "assistant");
+  const parentStream = watchThread(quiet, parent.threadId);
+  await quiet.item(parentStream, "text from the agent", hasText);
+  await quiet.interrupt(parentStream);
+  const { runs, nodes } = await quiet.call("orchestration.getThreadProjection", {
+    threadId: parent.threadId,
+    fields: ["runs", "nodes"],
+  });
+  await quiet.call("orchestration.dispatchCommand",
+    command("delegated_task.request", {
+      createdBy: "user",
+      creationSource: "mobile",
+      parentThreadId: parent.threadId,
+      parentRunId: runs[0].id,
+      parentNodeId: nodes.find((node) => node.kind === "root_turn").id,
+      task: PROMPTS.wait,
+      title: "Subagent",
+      modelSelection: { instanceId: PROVIDER, model },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+    }),
+  );
+  const followed = quiet.request("orchestration.subscribeShell", listOptions);
+  const { snapshot: before } = await quiet.item(followed, "snapshot", (item) => item.kind === "snapshot");
+  const child = before.threads.find((thread) => thread.title === "Subagent") ??
+    (await quiet.item(followed, "subagent", (item) => item.thread?.title === "Subagent")).thread;
+  const childStream = watchThread(quiet, child.id);
+  await quiet.item(childStream, "text from the subagent", hasText);
+  await sleep(1_000);
+  await quiet.interrupt(childStream);
+  await quiet.interrupt(followed);
+  const listed = quiet.received.flatMap((message) => (message.requestId === followed && message.values) || []);
+  const afterSequence = Math.max(before.snapshotSequence, ...listed.map((item) => item.sequence ?? 0));
+  const resume = async (after) => {
+    const stream = quiet.request("orchestration.subscribeShell", {
+      afterSequence: after,
+      eventLogId: before.eventLogId,
+      ...listOptions,
+    });
+    const end = await quiet.item(stream, "end of the replay", (item) => item.kind === "synchronized");
+    await quiet.interrupt(stream);
+    return end.throughSequence;
+  };
+  const throughSequence = await resume(afterSequence);
+  if (!(throughSequence > afterSequence)) throw new Error("the replay was not quiet: the list had missed nothing");
+  await resume(throughSequence);
+  await quiet.close();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
