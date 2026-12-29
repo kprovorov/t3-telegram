@@ -4,7 +4,7 @@ public typealias TurnItemId = WireId<TurnItem>
 
 /// A turn item at its place in the session.
 public struct ProjectedTurnItem: Decodable, Hashable, Sendable {
-    public enum Visibility: String, Sendable, CaseIterable {
+    public enum Visibility: String, Sendable {
         case local
         /// From the session this one was forked from.
         case inherited
@@ -18,7 +18,7 @@ public struct ProjectedTurnItem: Decodable, Hashable, Sendable {
 
 /// One row of a session: a message, a command the agent ran, a question it asks, and so on.
 public struct TurnItem: Decodable, Hashable, Sendable {
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case idle
         case pending
         case running

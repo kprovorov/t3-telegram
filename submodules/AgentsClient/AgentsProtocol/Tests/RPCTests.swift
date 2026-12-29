@@ -55,6 +55,16 @@ final class RPCTests: XCTestCase {
         XCTAssertEqual(try ServerMessage.decode(frame: Data(frame.utf8)), [.unknown(try json(#"{"_tag":"Novelty","x":1}"#)), .pong])
     }
 
+    /// A request must end even if this version cannot tell how.
+    func testAnUnreadableMessageDoesNotLoseTheOthers() throws {
+        let frame = #"[{"_tag":"Exit","requestId":"1","exit":{"_tag":"Novelty"}},{"_tag":"Chunk","values":[]},{"_tag":"Pong"}]"#
+        XCTAssertEqual(try ServerMessage.decode(frame: Data(frame.utf8)), [
+            .exit("1", .failure(RPCFailure(causes: [.unknown(try json(#"{"_tag":"Novelty"}"#))]))),
+            .unknown(try json(#"{"_tag":"Chunk","values":[]}"#)),
+            .pong,
+        ])
+    }
+
     func testADefectCarriesWhatTheServerSaid() throws {
         let frame = Data(#"{"_tag":"Defect","defect":"boom"}"#.utf8)
         XCTAssertEqual(try ServerMessage.decode(frame: frame), [.defect(.string("boom"))])

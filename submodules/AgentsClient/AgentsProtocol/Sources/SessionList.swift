@@ -54,6 +54,7 @@ public enum ShellStreamItem: Hashable, Sendable {
     case threadUpdated(sequence: Int, Open<Location>, ThreadShell)
     case threadPatched(sequence: Int, Open<Location>, ThreadId, ThreadShellPatch)
     case threadRemoved(sequence: Int, Open<Location>, ThreadId)
+    /// An item of a newer server, or one that could not be read. A snapshot that cannot be read throws instead.
     case unknown(kind: String, sequence: Int?)
 
     /// Where to resume after this item, also when it is `unknown`.
@@ -76,42 +77,52 @@ extension ShellStreamItem: Decodable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        do {
+            self = try Self.known(kind, container) ?? .unknown(kind: kind, sequence: container.decodeIfPresent(Int.self, forKey: .sequence))
+        } catch where kind != "snapshot" {
+            self = .unknown(kind: kind, sequence: try container.decodeIfPresent(Int.self, forKey: .sequence))
+        }
+    }
+
+    private static func known(_ kind: String, _ container: KeyedDecodingContainer<CodingKeys>) throws -> ShellStreamItem? {
         func field<T: Decodable>(_ key: CodingKeys) throws -> T { try container.decode(T.self, forKey: key) }
 
-        let kind: String = try field(.kind)
         switch kind {
         case "snapshot":
             let snapshot: ShellSnapshot = try field(.snapshot)
             let isDetail = container.contains(.resolvedRepositoryIdentityRoots)
-            self = isDetail ? .repositoryIdentities(snapshot.projects) : .snapshot(snapshot)
+            return isDetail ? .repositoryIdentities(snapshot.projects) : .snapshot(snapshot)
         case "synchronized":
-            self = .synchronized(eventLogId: try container.decodeIfPresent(String.self, forKey: .eventLogId))
+            return .synchronized(eventLogId: try container.decodeIfPresent(String.self, forKey: .eventLogId))
         case "cursor":
-            self = .cursor(sequence: try field(.sequence))
+            return .cursor(sequence: try field(.sequence))
         case "project.updated":
-            self = .projectUpdated(sequence: try field(.sequence), try field(.project))
+            return .projectUpdated(sequence: try field(.sequence), try field(.project))
         case "project.removed":
-            self = .projectRemoved(sequence: try field(.sequence), try field(.projectId))
+            return .projectRemoved(sequence: try field(.sequence), try field(.projectId))
         case "thread.updated":
-            self = .threadUpdated(sequence: try field(.sequence), try field(.location), try field(.thread))
+            return .threadUpdated(sequence: try field(.sequence), try field(.location), try field(.thread))
         case "thread.patched":
-            self = .threadPatched(sequence: try field(.sequence), try field(.location), try field(.threadId), try field(.patch))
+            return .threadPatched(sequence: try field(.sequence), try field(.location), try field(.threadId), try field(.patch))
         case "thread.removed":
-            self = .threadRemoved(sequence: try field(.sequence), try field(.location), try field(.threadId))
+            return .threadRemoved(sequence: try field(.sequence), try field(.location), try field(.threadId))
         default:
-            self = .unknown(kind: kind, sequence: try container.decodeIfPresent(Int.self, forKey: .sequence))
+            return nil
         }
     }
 }
 
+/// The whole session list.
 public struct ShellSnapshot: Decodable, Hashable, Sendable {
     public let snapshotSequence: Int
     public let eventLogId: String?
-    public let threads: [ThreadShell]
-    public let archivedThreads: [ThreadShell]
-    public let projects: [Project]
+    @Readable public var threads: [ThreadShell]
+    @Readable public var archivedThreads: [ThreadShell]
+    @Readable public var projects: [Project]
 }
 
+/// A folder on the server that sessions work in.
 public struct Project: Codable, Hashable, Sendable {
     public let id: ProjectId
     public let title: String
@@ -226,14 +237,15 @@ public struct ModelSelection: Codable, Hashable, Sendable {
 }
 
 /// What an agent may do without asking.
-public enum RuntimeMode: String, Sendable, CaseIterable {
+public enum RuntimeMode: String, Sendable {
     case approvalRequired = "approval-required"
     case autoAcceptEdits = "auto-accept-edits"
     case auto
     case fullAccess = "full-access"
 }
 
-public enum InteractionMode: String, Sendable, CaseIterable {
+/// Whether the agent does the work or only plans it.
+public enum InteractionMode: String, Sendable {
     case `default`
     case plan
 }

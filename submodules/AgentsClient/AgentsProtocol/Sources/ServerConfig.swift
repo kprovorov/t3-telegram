@@ -26,7 +26,7 @@ public enum ServerConfigEvent: Decodable, Hashable, Sendable {
     }
 
     private struct Statuses: Decodable {
-        let providers: [Provider]
+        @Readable var providers: [Provider]
     }
 
     public init(from decoder: Decoder) throws {
@@ -39,14 +39,15 @@ public enum ServerConfigEvent: Decodable, Hashable, Sendable {
     }
 }
 
+/// The part of a server's configuration the app uses.
 public struct ServerConfig: Decodable, Hashable, Sendable {
     public let environment: EnvironmentDescriptor
-    public let providers: [Provider]
+    @Readable public var providers: [Provider]
 }
 
 /// One configured agent, such as Codex or Claude Code with a certain account.
 public struct Provider: Decodable, Hashable, Sendable {
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case ready
         case warning
         case error
@@ -78,12 +79,12 @@ public struct Provider: Decodable, Hashable, Sendable {
     public let message: String?
     /// The modes it can run in. Nil or empty means all of them.
     public let supportedRuntimeModes: [Open<RuntimeMode>]?
-    public let models: [Model]
+    @Readable public var models: [Model]
 }
 
 /// A setting of a model, such as how hard it thinks. The choice goes into `ModelSelection.options`.
 public struct ModelOption: Decodable, Hashable, Sendable {
-    public enum Kind: String, Sendable, CaseIterable {
+    public enum Kind: String, Sendable {
         case select
         case boolean
     }

@@ -17,7 +17,7 @@ final class AuthTests: XCTestCase {
         )
 
         let token = try response.decode(AccessToken.self)
-        XCTAssertEqual(token.accessToken, "access-token")
+        XCTAssertEqual(token.accessToken.value, "access-token")
         XCTAssertEqual(token.tokenType.known, .bearer)
         XCTAssertEqual(token.expiresIn, 2_591_999)
         XCTAssertTrue(token.scopes.contains("orchestration:operate"))
@@ -34,7 +34,7 @@ final class AuthTests: XCTestCase {
         let (request, response) = try self.exchange("ticket")
         XCTAssertEqual(WebSocketTicket.path, request["path"]?.string)
         let ticket = try response.decode(WebSocketTicket.self)
-        XCTAssertEqual(ticket.ticket, "websocket-ticket")
+        XCTAssertEqual(ticket.ticket.value, "websocket-ticket")
         XCTAssertGreaterThan(ticket.expiresAt, Date(timeIntervalSince1970: 1_790_000_000))
     }
 
@@ -45,8 +45,22 @@ final class AuthTests: XCTestCase {
         XCTAssertEqual(try JSONValue(parsing: JSONEncoder().encode(body)), request["json"])
 
         let code = try response.decode(PairingCode.self)
-        XCTAssertEqual(code.credential, "PAIRINGCODE3")
+        XCTAssertEqual(code.credential.value, "PAIRINGCODE3")
         XCTAssertEqual(code.label, "Second phone")
+    }
+
+    func testSecretsStayOutOfLogs() throws {
+        let token = try self.exchange("token").response.decode(AccessToken.self)
+        let ticket = try self.exchange("ticket").response.decode(WebSocketTicket.self)
+        let code = try self.exchange("pairingToken").response.decode(PairingCode.self)
+        let secrets: [Any] = [token, ticket, code, AccessTokenRequest(.pairingCode("PAIRINGCODE2")), AccessTokenRequest(.accessToken("access-token"))]
+        for value in secrets {
+            var dumped = ""
+            dump(value, to: &dumped)
+            for text in ["\(value)", String(reflecting: value), dumped] {
+                XCTAssertNil(text.range(of: "access-token|websocket-ticket|PAIRINGCODE", options: .regularExpression), text)
+            }
+        }
     }
 
     func testTheServerDescribesItself() throws {

@@ -71,14 +71,13 @@ public enum ClientMessage {
         try self.frame(["_tag": "Interrupt", "requestId": id.description])
     }
 
+    /// Answered with `ServerMessage.pong`.
     public static func ping() throws -> String {
         try self.frame(["_tag": "Ping"])
     }
 
     private static func frame<Message: Encodable>(_ message: Message) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        return String(decoding: try encoder.encode(message), as: UTF8.self)
+        String(decoding: try JSONEncoder.wire().encode(message), as: UTF8.self)
     }
 }
 
@@ -99,21 +98,21 @@ public enum ServerMessage: Equatable, Sendable {
     /// The connection itself failed, and with it every request on it.
     case defect(JSONValue)
     case pong
+    /// A message of a newer server, or one that could not be read.
     case unknown(JSONValue)
 
+    /// Throws only if the frame is not JSON.
     public static func decode(frame: Data) throws -> [ServerMessage] {
         let value = try JSONValue(parsing: frame)
-        return try (value.array ?? [value]).map(ServerMessage.init)
+        return (value.array ?? [value]).map(ServerMessage.init)
     }
 
-    private init(_ value: JSONValue) throws {
+    private init(_ value: JSONValue) {
         switch value["_tag"]?.string {
         case "Chunk":
-            let chunk = try value.decode(Chunk.self)
-            self = .chunk(chunk.requestId, chunk.values)
+            self = (try? value.decode(Chunk.self)).map { .chunk($0.requestId, $0.values) } ?? .unknown(value)
         case "Exit":
-            let exit = try value.decode(Exit.self)
-            self = .exit(exit.requestId, exit.exit)
+            self = (try? value.decode(Exit.self)).map { .exit($0.requestId, $0.exit) } ?? .unknown(value)
         case "Defect":
             self = .defect(value["defect"] ?? .null)
         case "Pong":
@@ -148,7 +147,7 @@ public enum RPCExit: Equatable, Sendable, Decodable {
         case "Failure":
             self = .failure(RPCFailure(causes: (value["cause"]?.array ?? []).map(RPCFailure.Cause.init)))
         default:
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown exit"))
+            self = .failure(RPCFailure(causes: [.unknown(value)]))
         }
     }
 

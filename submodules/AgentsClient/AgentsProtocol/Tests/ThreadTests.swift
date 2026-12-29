@@ -4,9 +4,9 @@ import AgentsProtocol
 final class ThreadTests: XCTestCase {
     private let recordings = ["streamed-reply", "approval", "interrupt"]
 
-    private func events(_ name: String) throws -> [ThreadEvent.Content] {
+    private func events(_ name: String) throws -> [ThreadEvent] {
         try Recording(name).items(of: SubscribeThread.self).compactMap {
-            if case let .event(_, event) = $0 { return event.content }
+            if case let .event(_, event) = $0 { return event }
             return nil
         }
     }
@@ -120,7 +120,7 @@ final class ThreadTests: XCTestCase {
                 case let .unknown(kind, _):
                     XCTFail("\(name): unknown item \(kind)")
                 case let .event(_, event):
-                    if case let .unknown(type, _) = event.content { XCTAssertTrue(internals.contains(type), "\(name): \(type)") }
+                    if case let .unknown(type, _) = event { XCTAssertTrue(internals.contains(type), "\(name): \(type)") }
                 case let .snapshot(snapshot):
                     for row in snapshot.projection.visibleTurnItems { self.assertKnown(row.item, name) }
                 default:
@@ -152,7 +152,7 @@ final class ThreadTests: XCTestCase {
         for item in try Recording("streamed-reply").items(of: SubscribeThread.self) {
             switch item {
             case let .event(_, event):
-                if case let .messageUpdated(message) = event.content, message.role.known == .assistant { reply = message }
+                if case let .messageUpdated(message) = event, message.role.known == .assistant { reply = message }
             case let .textDelta(delta):
                 var message = try XCTUnwrap(reply)
                 XCTAssertEqual(delta.target, .message(message.id))
@@ -261,14 +261,49 @@ final class ThreadTests: XCTestCase {
 
     func testAnUnknownEventStillMovesTheCursor() throws {
         let item = try SubscribeThread.item(from: json("""
-        {"kind":"event","sequence":12,"event":{"id":"e","threadId":"t","type":"thread.levitated","occurredAt":"2026-12-29T20:30:58.519Z","payload":{"height":3}}}
+        {"kind":"event","sequence":12,"event":{"type":"thread.levitated","payload":{"height":3}}}
         """))
         XCTAssertEqual(item.sequence, 12)
-        guard case let .event(_, event) = item, case let .unknown("thread.levitated", payload) = event.content else {
+        guard case let .event(_, event) = item, case let .unknown("thread.levitated", payload) = event else {
             return XCTFail("got \(item)")
         }
         XCTAssertEqual(payload["height"], .integer(3))
         XCTAssertEqual(try SubscribeThread.item(from: json(#"{"kind":"novelty","sequence":13}"#)).sequence, 13)
+        XCTAssertEqual(try SubscribeThread.item(from: json(#"{"kind":"event","sequence":14,"event":{"new":"shape"}}"#)).sequence, 14)
+    }
+
+    func testAnUnreadableRowDoesNotLoseTheSession() throws {
+        let recorded = try XCTUnwrap(self.recordedSnapshot())
+        let whole = try recorded.decode(ThreadSnapshot.self).projection
+        let broken = try recorded.changing("projection") { projection in
+            try ["runs", "messages", "plans", "runtimeRequests", "checkpoints", "visibleTurnItems"].reduce(projection) {
+                try $0.appending(json(#"{"new":"shape"}"#), to: $1)
+            }
+        }.decode(ThreadSnapshot.self).projection
+        XCTAssertEqual(broken.runs, whole.runs)
+        XCTAssertEqual(broken.messages, whole.messages)
+        XCTAssertEqual(broken.checkpoints, whole.checkpoints)
+        XCTAssertEqual(broken.visibleTurnItems, whole.visibleTurnItems)
+    }
+
+    /// `Readable` skips what it cannot decode, so a mistake in a type would only show as missing rows.
+    func testNoRecordedRowIsSkipped() throws {
+        let recorded = try XCTUnwrap(self.recordedSnapshot())
+        let projection = try recorded.decode(ThreadSnapshot.self).projection
+        func count(_ key: String) -> Int? { recorded["projection"]?[key]?.array?.count }
+        XCTAssertEqual(projection.runs.count, count("runs"))
+        XCTAssertEqual(projection.messages.count, count("messages"))
+        XCTAssertEqual(projection.plans.count, count("plans"))
+        XCTAssertEqual(projection.checkpoints.count, count("checkpoints"))
+        XCTAssertEqual(projection.visibleTurnItems.count, count("visibleTurnItems"))
+        XCTAssertGreaterThan(projection.plans.count, 0)
+    }
+
+    private func recordedSnapshot() throws -> JSONValue? {
+        for case let .chunk(_, values) in try Recording("approval").serverMessages() {
+            if let snapshot = values.first(where: { $0["kind"] == "snapshot" }) { return snapshot }
+        }
+        return nil
     }
 
     /// One row the app cannot read, new or changed, must not cost the user the rest of the session.

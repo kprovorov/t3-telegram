@@ -76,7 +76,7 @@ public struct GetDiffPreview: RPCCall {
     }
 
     public struct Source: Decodable, Hashable, Sendable {
-        public enum Kind: String, Sendable, CaseIterable {
+        public enum Kind: String, Sendable {
             case workingTree = "working-tree"
             case branchRange = "branch-range"
             case commit

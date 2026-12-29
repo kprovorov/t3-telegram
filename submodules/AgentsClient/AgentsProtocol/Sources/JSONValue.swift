@@ -12,17 +12,12 @@ public enum JSONValue: Hashable, Sendable {
     case object([String: JSONValue])
 
     public init(parsing data: Data) throws {
-        self = try JSONDecoder().decode(JSONValue.self, from: data)
+        self = try JSONParser.parse(data)
     }
 
     /// The JSON of a type of this module, with the protocol's dates.
     public init<T: Encodable>(encoding value: T) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .custom { date, encoder in
-            var container = encoder.singleValueContainer()
-            try container.encode(WireDate.format(date))
-        }
-        try self.init(parsing: encoder.encode(value))
+        try self.init(parsing: JSONEncoder.wire().encode(value))
     }
 
     /// Decodes a type of this module, with the protocol's dates (ISO 8601 text).
@@ -78,6 +73,19 @@ extension JSONValue: Codable {
         case let .array(value): try container.encode(value)
         case let .object(value): try container.encode(value)
         }
+    }
+}
+
+extension JSONEncoder {
+    /// Writes dates the way the protocol does.
+    static func wire() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(WireDate.format(date))
+        }
+        return encoder
     }
 }
 

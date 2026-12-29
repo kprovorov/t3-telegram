@@ -70,7 +70,7 @@ function prepare() {
   for (const tool of ["git", "node", "sh"]) symlinkSync(which(tool), join(bin, tool));
 
   const version = runT3("--version").match(/\d+\.\d+\.\d+/)?.[0];
-  if (version !== PINNED_VERSION) fail(`this records T3 Code ${PINNED_VERSION}, but ${options.t3} is ${version}.`);
+  if (version !== PINNED_VERSION) throw new Error(`this records T3 Code ${PINNED_VERSION}, but ${options.t3} is ${version}.`);
 
   writeFileSync(
     join(base, "userdata/settings.json"),
@@ -522,6 +522,13 @@ function write() {
 }
 
 let server;
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, async () => {
+    await server?.stop();
+    rmSync(root, { recursive: true, force: true });
+    process.exit(1);
+  });
+}
 try {
   prepare();
   const port = await freePort();

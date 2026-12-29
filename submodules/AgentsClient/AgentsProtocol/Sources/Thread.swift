@@ -80,13 +80,13 @@ public struct ThreadSnapshot: Decodable, Sendable {
 /// Everything there is to show of a session.
 public struct ThreadProjection: Decodable, Sendable {
     public let thread: AppThread
-    public let runs: [Run]
-    public let messages: [Message]
-    public let plans: [Plan]
-    public let runtimeRequests: [RuntimeRequest]
-    public let checkpoints: [Checkpoint]
+    @Readable public var runs: [Run]
+    @Readable public var messages: [Message]
+    @Readable public var plans: [Plan]
+    @Readable public var runtimeRequests: [RuntimeRequest]
+    @Readable public var checkpoints: [Checkpoint]
     /// The rows of the session, in order.
-    public let visibleTurnItems: [ProjectedTurnItem]
+    @Readable public var visibleTurnItems: [ProjectedTurnItem]
     public let updatedAt: Date
 }
 
@@ -110,7 +110,7 @@ public struct AppThread: Decodable, Hashable, Sendable {
 /// One turn: a message to the agent and all it does until it is done.
 public struct Run: Decodable, Hashable, Sendable {
     /// Also the status of a session, which is that of its latest run. Only a session can be `idle`.
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case idle
         case preparing
         case queued
@@ -136,8 +136,9 @@ public struct Run: Decodable, Hashable, Sendable {
     public let completedAt: Date?
 }
 
+/// What the user or the agent said.
 public struct Message: Decodable, Hashable, Sendable {
-    public enum Role: String, Sendable, CaseIterable {
+    public enum Role: String, Sendable {
         case user
         case assistant
         case system
@@ -147,7 +148,7 @@ public struct Message: Decodable, Hashable, Sendable {
     public let runId: RunId?
     public let role: Open<Role>
     public var text: String
-    public let attachments: [Attachment]
+    @Readable public var attachments: [Attachment]
     public var streaming: Bool
     public let createdAt: Date
     public let updatedAt: Date
@@ -167,12 +168,12 @@ public struct Attachment: Codable, Hashable, Sendable {
 
 /// A plan the agent wrote, for approval (`proposed_plan`) or as its own to-do list (`todo_list`).
 public struct Plan: Decodable, Hashable, Sendable {
-    public enum Kind: String, Sendable, CaseIterable {
+    public enum Kind: String, Sendable {
         case proposedPlan = "proposed_plan"
         case todoList = "todo_list"
     }
 
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case draft
         case active
         case completed
@@ -190,7 +191,7 @@ public struct Plan: Decodable, Hashable, Sendable {
 }
 
 public struct PlanStep: Decodable, Hashable, Sendable {
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case pending
         case running
         case completed
@@ -203,7 +204,7 @@ public struct PlanStep: Decodable, Hashable, Sendable {
 
 /// Something the agent waits for the user to decide or to answer. Answer it with `RespondToRequest`.
 public struct RuntimeRequest: Decodable, Hashable, Sendable {
-    public enum Kind: String, Sendable, CaseIterable {
+    public enum Kind: String, Sendable {
         case command
         case fileRead = "file-read"
         case fileChange = "file-change"
@@ -214,7 +215,7 @@ public struct RuntimeRequest: Decodable, Hashable, Sendable {
         case authRefresh = "auth_refresh"
     }
 
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case pending
         case resolved
         case expired
@@ -222,7 +223,7 @@ public struct RuntimeRequest: Decodable, Hashable, Sendable {
     }
 
     public struct ResponseCapability: Decodable, Hashable, Sendable {
-        public enum Kind: String, Sendable, CaseIterable {
+        public enum Kind: String, Sendable {
             case live
             case message
             /// The agent is gone, so no answer can reach it.
@@ -244,7 +245,7 @@ public struct RuntimeRequest: Decodable, Hashable, Sendable {
     public let answers: [String: JSONValue]?
 }
 
-public enum ApprovalDecision: String, Codable, Sendable, CaseIterable {
+public enum ApprovalDecision: String, Codable, Sendable {
     case accept
     case acceptForSession
     case acceptAlways
@@ -254,7 +255,7 @@ public enum ApprovalDecision: String, Codable, Sendable, CaseIterable {
 
 /// The files as they were after a run.
 public struct Checkpoint: Decodable, Hashable, Sendable {
-    public enum Status: String, Sendable, CaseIterable {
+    public enum Status: String, Sendable {
         case ready
         case missing
         case error
@@ -287,51 +288,37 @@ public struct FileSummary: Decodable, Hashable, Sendable {
 }
 
 /// A change to a session. Each one carries the whole new state of the thing it is about.
-public struct ThreadEvent: Decodable, Sendable {
-    public enum Content: Sendable {
-        /// Any `thread.*` event: created, renamed, archived, deleted, switched to another model and so on.
-        case threadUpdated(AppThread)
-        case runUpdated(Run)
-        case messageUpdated(Message)
-        case turnItemUpdated(TurnItem)
-        case planUpdated(Plan)
-        case runtimeRequestUpdated(RuntimeRequest)
-        case checkpointCaptured(Checkpoint)
-        /// An event of a newer server, one this module has no use for, or one it could not read.
-        case unknown(type: String, payload: JSONValue)
-    }
-
-    public let threadId: ThreadId
-    public let occurredAt: Date
-    public let content: Content
-
-    private enum CodingKeys: String, CodingKey {
-        case threadId, occurredAt, type, payload
-    }
+public enum ThreadEvent: Decodable, Sendable {
+    /// Any `thread.*` event: created, renamed, archived, deleted, switched to another model and so on.
+    case threadUpdated(AppThread)
+    case runUpdated(Run)
+    case messageUpdated(Message)
+    case turnItemUpdated(TurnItem)
+    case planUpdated(Plan)
+    case runtimeRequestUpdated(RuntimeRequest)
+    case checkpointCaptured(Checkpoint)
+    /// An event of a newer server, one this module has no use for, or one it could not read.
+    case unknown(type: String, payload: JSONValue)
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.threadId = try container.decode(ThreadId.self, forKey: .threadId)
-        self.occurredAt = try container.decode(Date.self, forKey: .occurredAt)
+        let event = try JSONValue(from: decoder)
+        let type = event["type"]?.string ?? ""
+        let payload = event["payload"] ?? .null
+        self = (try? Self.known(type, payload)) ?? .unknown(type: type, payload: payload)
+    }
 
-        let type = try container.decode(String.self, forKey: .type)
-        func payload<T: Decodable>(_ make: (T) -> Content) -> Content? {
-            (try? container.decode(T.self, forKey: .payload)).map(make)
-        }
-        let content: Content?
+    private static func known(_ type: String, _ payload: JSONValue) throws -> ThreadEvent? {
         switch type {
-        case "run.created", "run.updated": content = payload(Content.runUpdated)
-        case "message.updated": content = payload(Content.messageUpdated)
-        case "turn-item.updated": content = payload(Content.turnItemUpdated)
-        case "plan.updated": content = payload(Content.planUpdated)
-        case "runtime-request.updated": content = payload(Content.runtimeRequestUpdated)
-        case "checkpoint.captured": content = payload(Content.checkpointCaptured)
+        case "run.created", "run.updated": return .runUpdated(try payload.decode(Run.self))
+        case "message.updated": return .messageUpdated(try payload.decode(Message.self))
+        case "turn-item.updated": return .turnItemUpdated(try payload.decode(TurnItem.self))
+        case "plan.updated": return .planUpdated(try payload.decode(Plan.self))
+        case "runtime-request.updated": return .runtimeRequestUpdated(try payload.decode(RuntimeRequest.self))
+        case "checkpoint.captured": return .checkpointCaptured(try payload.decode(Checkpoint.self))
         // Nearly all of them carry the session; the few that do not end up as unknown.
-        case _ where type.hasPrefix("thread."): content = payload(Content.threadUpdated)
-        default: content = nil
+        case _ where type.hasPrefix("thread."): return .threadUpdated(try payload.decode(AppThread.self))
+        default: return nil
         }
-        let raw = try container.decodeIfPresent(JSONValue.self, forKey: .payload)
-        self.content = content ?? .unknown(type: type, payload: raw ?? .null)
     }
 }
 

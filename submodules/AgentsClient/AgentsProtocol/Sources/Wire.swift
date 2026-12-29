@@ -54,3 +54,41 @@ public struct WireId<Entity>: Hashable, Codable, ExpressibleByStringLiteral, Cus
 }
 
 extension WireId: Sendable {}
+
+/// A list whose unreadable elements are left out, so that one odd row cannot cost the user the whole list.
+@propertyWrapper
+public struct Readable<Element: Decodable>: Decodable {
+    public let wrappedValue: [Element]
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.singleValueContainer().decode([JSONValue].self)
+        self.wrappedValue = values.compactMap { try? $0.decode(Element.self) }
+    }
+}
+
+extension Readable: Equatable where Element: Equatable {}
+extension Readable: Hashable where Element: Hashable {}
+extension Readable: Sendable where Element: Sendable {}
+
+/// A token or code, kept out of anything that is printed or logged.
+public struct Secret: Hashable, Decodable, Sendable, ExpressibleByStringLiteral {
+    public let value: String
+
+    public init(_ value: String) {
+        self.value = value
+    }
+
+    public init(stringLiteral value: String) {
+        self.init(value)
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(String.self))
+    }
+}
+
+extension Secret: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "<secret>" }
+    public var debugDescription: String { self.description }
+    public var customMirror: Mirror { Mirror(self, children: []) }
+}

@@ -16,17 +16,23 @@ Foundation only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKi
 
 It takes about 20 seconds. The script starts its own server with a temporary home and port and a scripted agent
 (`fake-agent.mjs`, no model and no account), and never touches `~/.t3`. This repo is public: the script replaces tokens,
-ids and paths, and fails if any are left. Read the diff before you commit it anyway.
+paths and names, and fails if any are left. Ids stay; they belong to the throwaway server. Read the diff before you
+commit it anyway.
 
 To move to a new server version, change `PINNED_VERSION` in the script, record, and see which tests fail. Tests must not
 depend on how frames happen to be grouped or timed: record twice.
 
 ## Decoding rules
 
-- Unknown fields are ignored. An unknown item, event or enum value becomes `unknown` and keeps its JSON; so does a known
-  turn item that does not fit its type. One odd row must never cost the whole session.
-- An `Open<…>` holds a value of an enum that the server may extend.
-- Decoding a snapshot of 4 MB takes most of a second. Do it off the main thread.
+One odd row must never cost the user a whole list or session.
+
+- Unknown fields are ignored. An `Open<…>` holds a value of an enum that the server may extend.
+- An unknown item or event becomes `unknown`, and so does a known one that does not fit its type. Stream items keep their
+  `sequence`, so that a client can always resume after them.
+- A `@Readable` list leaves out the elements it cannot decode. Tests compare its count with the recording's, or a mistake
+  in a type would pass unseen.
+- Tokens and codes are `Secret`s, which print as `<secret>`.
+- Decoding a snapshot of 4 MB takes a noticeable fraction of a second. Do it off the main thread.
 
 ## What the server does that its types do not say (0.1.18)
 

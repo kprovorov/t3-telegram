@@ -85,6 +85,21 @@ final class SessionListTests: XCTestCase {
         let item = try SubscribeShell.item(from: json(#"{"kind":"thread.levitated","sequence":9}"#))
         guard case .unknown("thread.levitated", sequence: 9) = item else { return XCTFail("got \(item)") }
         XCTAssertEqual(item.sequence, 9)
+        let unreadable = try SubscribeShell.item(from: json(#"{"kind":"thread.updated","sequence":10,"thread":{"new":"shape"}}"#))
+        XCTAssertEqual(unreadable.sequence, 10)
+    }
+
+    func testAnUnreadableSessionDoesNotLoseTheList() throws {
+        let recording = try Recording("session-list")
+        let id = try recording.request(SubscribeShell.tag, 1).id
+        var recorded: JSONValue?
+        for case .chunk(id, let values) in try recording.serverMessages() where recorded == nil { recorded = values.first?["snapshot"] }
+        let snapshot = try XCTUnwrap(recorded)
+        XCTAssertEqual(try snapshot.decode(ShellSnapshot.self).threads.count, snapshot["threads"]?.array?.count)
+
+        let odd = try json(#"{"new":"shape"}"#)
+        let broken = try snapshot.appending(odd, to: "threads").appending(odd, to: "projects").appending(odd, to: "archivedThreads")
+        XCTAssertEqual(try broken.decode(ShellSnapshot.self), try snapshot.decode(ShellSnapshot.self))
     }
 
     func testAnUnknownStatusDoesNotLoseTheSession() throws {

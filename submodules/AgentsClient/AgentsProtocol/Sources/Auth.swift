@@ -5,9 +5,9 @@ import Foundation
 /// Trades a pairing code, or the token of a session about to end, for an access token. Sent as a form, not as JSON.
 public struct AccessTokenRequest: Hashable, Sendable {
     public enum Subject: Hashable, Sendable {
-        case pairingCode(String)
+        case pairingCode(Secret)
         /// Renews a session. The server allows it only for tokens bound to a key (DPoP).
-        case accessToken(String)
+        case accessToken(Secret)
     }
 
     public static let path = "/oauth/token"
@@ -33,8 +33,8 @@ public struct AccessTokenRequest: Hashable, Sendable {
         let accessTokenType = "urn:ietf:params:oauth:token-type:access_token"
         let (token, tokenType): (String, String)
         switch self.subject {
-        case let .pairingCode(code): (token, tokenType) = (code, "urn:t3:params:oauth:token-type:environment-bootstrap")
-        case let .accessToken(value): (token, tokenType) = (value, accessTokenType)
+        case let .pairingCode(code): (token, tokenType) = (code.value, "urn:t3:params:oauth:token-type:environment-bootstrap")
+        case let .accessToken(value): (token, tokenType) = (value.value, accessTokenType)
         }
         let fields: [(String, String?)] = [
             ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
@@ -56,13 +56,14 @@ private func formEscaped(_ text: String) -> String {
     return text.addingPercentEncoding(withAllowedCharacters: unescaped)!.replacingOccurrences(of: " ", with: "+")
 }
 
+/// The session of this device on a server.
 public struct AccessToken: Decodable, Hashable, Sendable {
     public enum TokenType: String, Sendable {
         case bearer = "Bearer"
         case dpop = "DPoP"
     }
 
-    public let accessToken: String
+    public let accessToken: Secret
     public let tokenType: Open<TokenType>
     /// In seconds.
     public let expiresIn: Int
@@ -82,7 +83,7 @@ public struct AccessToken: Decodable, Hashable, Sendable {
 public struct WebSocketTicket: Decodable, Hashable, Sendable {
     public static let path = "/api/auth/websocket-ticket"
 
-    public let ticket: String
+    public let ticket: Secret
     public let expiresAt: Date
 }
 
@@ -100,9 +101,10 @@ public struct PairingCodeRequest: Encodable, Hashable, Sendable {
     }
 }
 
+/// A code that another device can trade for an access token, once.
 public struct PairingCode: Decodable, Hashable, Sendable {
     public let id: String
-    public let credential: String
+    public let credential: Secret
     public let label: String?
     public let expiresAt: Date
 }

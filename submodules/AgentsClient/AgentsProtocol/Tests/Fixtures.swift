@@ -67,3 +67,15 @@ func loadFixture(_ name: String) throws -> JSONValue {
 func json(_ text: String) throws -> JSONValue {
     try JSONValue(parsing: Data(text.utf8))
 }
+
+extension JSONValue {
+    func changing(_ key: String, _ change: (JSONValue) throws -> JSONValue) throws -> JSONValue {
+        var fields = try self.decode([String: JSONValue].self)
+        fields[key] = try change(XCTUnwrap(fields[key], key))
+        return .object(fields)
+    }
+
+    func appending(_ element: JSONValue, to key: String) throws -> JSONValue {
+        try self.changing(key) { .array(try XCTUnwrap($0.array) + [element]) }
+    }
+}
