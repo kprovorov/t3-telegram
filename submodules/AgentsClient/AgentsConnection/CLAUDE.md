@@ -8,8 +8,9 @@ CryptoKit and Security only; it must never depend on `TelegramCore`, `Postbox` o
 - Test: `swift test` in this folder (macOS or Linux), or the Bazel target `AgentsConnectionTests`.
 - Check against a real server, after a change to pairing, sign-in or the socket and for a new server version:
   `node Check/check.mjs --t3 <path of the t3 binary, version 0.1.18>`. It starts a throwaway server and never touches
-  `~/.t3`. To watch a server of your own, run `swift run agents-check` and paste the link of `t3 pair`
-  (`--allow-unencrypted` for plain http to another machine).
+  `~/.t3`. It keeps what it receives in the real `AgentsStore`, which the library itself must not know, and also covers
+  sessions that another client archives or deletes, and a server restored from a backup. To watch a server of your own, run
+  `swift run agents-check` and paste the link of `t3 pair` (`--allow-unencrypted` for plain http to another machine).
 - The Linux build takes its crypto from `swift-crypto`, which `Package.resolved` pins. The app does not contain it: Bazel
   builds against CryptoKit.
 - On Linux, `URLSession` has no WebSocket, so the check brings its own there. Only a run on a Mac or a device covers the

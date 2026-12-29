@@ -13,8 +13,16 @@ T3 Code server sent, the cursors to go on from, drafts and read state. No networ
 
 One `AgentsStore` (an actor) for the whole app. For each subscription: ask for `cursor(of:)`, subscribe with it, hand every
 item to `apply` in order, several at once if several came. `needsNewSubscription` means end this one and start again from
-`cursor(of:)`, which is then nil. `sessionDeleted` means end it for good. `unknownServer` means the server was removed: end its subscriptions. Call `save()` when the
-app goes to the background. `removeServer` returns the server, so that the caller can delete its Keychain item.
+`cursor(of:)`, which is then nil. `sessionDeleted` means end it for good. `unknownServer` means the server was removed: end
+its subscriptions. Call `save()` when the app goes to the background. `removeServer` returns the server, so that the caller can delete its Keychain item.
+
+`needsExistenceCheck(check)` means that sessions left the list and the server has to say which of them still exist. Send
+`check.request` at once, over the connection that the items came from, and give the answer to `apply(_:to:)`. Without an
+answer (offline, an error, anything unreadable) do nothing: nothing changes, and the store asks again when the list has
+caught up the next time.
+
+Show a row with `isDeleted` as deleted on the server. It is there only for its unsent draft. Emptying the draft or
+`removeSession` ends it.
 
 Queries are `AsyncStream`s that start with the current value. A slow reader gets the newest value, not all of them.
 
@@ -22,8 +30,10 @@ Queries are `AsyncStream`s that start with the current value. A slow reader gets
 
 - **State and cursor are one file, replaced as a whole.** Never save them apart. After a crash the app is behind, and the
   server sends the rest again.
-- **A row that is missing or `thread.removed` is not a deleted session.** It leaves the list; its content, draft and read
-  state stay. Only `deletedAt` in the session's own stream, `removeSession` or removing the server deletes them.
+- **Never delete on a guess.** A row that is missing or `thread.removed` leaves the list, and its content, draft and read
+  state stay. Only these delete: `deletedAt` in the session's own stream, an `ExistenceCheck` whose answer lacks a session
+  that this event log knew (`SessionList.Place`), `removeSession`, and removing the server.
+- **No deletion on the server takes a draft along.** Only the user throws one away.
 - **Raise `StoreFiles.cacheVersion` when a stored type changes**, also one of `AgentsProtocol`. A resumed stream sends only
   changes, so old files would keep lacking a new field. `server.json` and `local.json` have no version, since drafts exist
   nowhere else: only add optional fields there.
@@ -35,9 +45,12 @@ Queries are `AsyncStream`s that start with the current value. A slow reader gets
 
 ## What the server does that matters here (0.1.18)
 
-- `thread.removed` is sent for archived and for deleted sessions, and nothing in it tells which. The mark is `deletedAt` in the
-  session's own stream, and even that only comes while the server can replay from our cursor. Later it refuses to open the
-  session (an error that says only "Failed to load"). Whoever is sure that a session is gone calls `removeSession`.
+- `thread.removed` is sent for archived and for deleted sessions, and nothing in it tells which. Sessions that are open get
+  `deletedAt` in their own stream, but only while the server can replay from our cursor. Later it refuses to open the session
+  with an error that says only "Failed to load", as for any other failure.
+- `getThreadTitles` leaves out deleted sessions, and also those it never knew. After a restore from a backup that is every
+  session newer than the backup. Such a server sends a snapshot of another event log, so what is missing from one is kept
+  even if there is no title either.
 - Every start of the server opens a new event log. `synchronized` names it, also when no snapshot came before. The server
   accepts an old log's name only up to where that log ended, so the new name is saved at once.
 - The snapshot of a session does not say which event log its sequence counts in; the `synchronized` after it does. Until then
@@ -47,8 +60,12 @@ Queries are `AsyncStream`s that start with the current value. A slow reader gets
 
 ## Known gaps
 
-- After a replay in which nothing concerned the list, `synchronized` says how far it went (`throughSequence`, not typed yet).
-  The list's cursor stays behind until its next change, so a reconnect until then replays the same again.
+- A session deleted while the phone missed so much that the server answers with a snapshot of a new event log (a restart, then
+  more than 1000 events, or a day) stays on the phone: it could just as well be a restored server. The user can remove it.
+- Only sessions with a row in `list.json` are asked for. After a new `cacheVersion`, files of sessions that are no longer
+  listed stay until the server is removed.
+- If a server is restored from a backup in the moment between a question and its answer, and the answer comes before the new
+  snapshot, a session newer than the backup counts as deleted.
 - The list names one pending request per session, so `pendingRequests()` does too. All of them are in
   `SessionContent.runtimeRequests`.
 - "Mark unread" in another client does not show for a run that was read on this phone.

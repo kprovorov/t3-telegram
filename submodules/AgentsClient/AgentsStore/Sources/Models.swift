@@ -39,6 +39,9 @@ public struct SessionSummary: Hashable, Sendable {
     public let draft: String?
     /// A run finished since the user last looked, here or in another app.
     public let isUnread: Bool
+    /// It was deleted on the server, and its content is gone. The row is here for the draft: let the user copy it, and end with
+    /// `removeSession` or by emptying it.
+    public let isDeleted: Bool
 
     public var lastActivityAt: Date { self.shell.lastActivityAt }
 }
@@ -70,14 +73,28 @@ public struct SessionContent: Codable, Hashable, Sendable {
 }
 
 /// What to do with the subscription after its items were taken in.
-public enum Applied: Sendable {
+public enum Applied: Hashable, Sendable {
     /// Go on.
     case upToDate
+    /// Go on, and ask the server which of the sessions that left its list still exist.
+    case needsExistenceCheck(ExistenceCheck)
     /// Something the server sent earlier is missing, so nothing more of this subscription is taken in. What was there
     /// stays readable. End the subscription and start another one from the store's cursor, which is then nil.
     case needsNewSubscription
     /// The session was deleted on the server, and now is here too. End the subscription.
     case sessionDeleted
+}
+
+/// Sessions that left the server's list, which means archived or deleted. Send `request` to the server and give what it answers
+/// to `AgentsStore.apply(_:to:)`. If there is no answer, whatever the reason, do nothing: everything stays, and the store
+/// brings the question up again.
+public struct ExistenceCheck: Hashable, Sendable {
+    public let server: ServerId
+    public let threads: [ThreadId]
+    /// What the answer is about. After a change of it, a missing session need not be a deleted one.
+    let eventLogId: String
+
+    public var request: GetThreadTitles { GetThreadTitles(threadIds: self.threads) }
 }
 
 /// Why the store refused a call.

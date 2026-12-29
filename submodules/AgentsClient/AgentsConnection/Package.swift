@@ -10,6 +10,8 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../AgentsProtocol"),
+        // For the check only: the library must not know the store.
+        .package(path: "../AgentsStore"),
         // CryptoKit's API for Linux. Apple platforms, and so the app, use CryptoKit itself.
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0"),
     ],
@@ -31,6 +33,10 @@ let package = Package(
             path: "Tests"
         ),
         // Pairs with a real server and prints its live session list. See `Check/check.mjs`.
-        .executableTarget(name: "agents-check", dependencies: ["AgentsConnection", "AgentsProtocol"], path: "Check/Sources"),
+        .executableTarget(
+            name: "agents-check",
+            dependencies: ["AgentsConnection", "AgentsProtocol", "AgentsStore"],
+            path: "Check/Sources"
+        ),
     ]
 )

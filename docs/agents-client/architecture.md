@@ -57,6 +57,7 @@ engineering reading, not legal advice.
 | Feature | T3 Code API |
 |---|---|
 | Session list, live | `orchestration.subscribeShell` (title, status, branch, model, pending request; 0.1.18 always sends the last message as null) |
+| Archived or deleted | `orchestration.getThreadTitles` (leaves out the deleted ones; the list removes both alike) |
 | Open session, streaming | `orchestration.subscribeThread`, plus HTTP history pages |
 | New session | `orchestration.launchThread` (project, model, workspace/branch) |
 | Send, queue, steer, stop | `orchestration.dispatchCommand`: `message.dispatch`, `run.interrupt` |

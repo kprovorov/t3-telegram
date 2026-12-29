@@ -21,6 +21,11 @@ struct StreamPosition: Codable, Hashable {
 
     var needsSnapshot: Bool { self.phase == .needsSnapshot }
 
+    /// False also for an unnamed log, about which nothing is known.
+    func counts(in eventLogId: String?) -> Bool {
+        eventLogId != nil && eventLogId == self.eventLogId
+    }
+
     /// A snapshot counts even if its sequence is lower: a server restored from a backup starts again further back.
     mutating func start(at sequence: Int, eventLogId: String?) {
         self.sequence = sequence
@@ -35,9 +40,10 @@ struct StreamPosition: Codable, Hashable {
         return true
     }
 
-    /// The server leaves the id out if it is the one we resumed with.
-    mutating func confirm(eventLogId: String?) {
+    /// The server leaves the id out if it is the one we resumed with, and `throughSequence` if it replayed nothing.
+    mutating func confirm(eventLogId: String?, throughSequence: Int? = nil) {
         guard !self.needsSnapshot else { return }
+        self.sequence = max(self.sequence, throughSequence ?? self.sequence)
         self.eventLogId = eventLogId ?? self.eventLogId
         self.phase = .resumable
     }

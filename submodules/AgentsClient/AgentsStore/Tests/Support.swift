@@ -5,12 +5,9 @@ import AgentsProtocol
 
 /// The items the server sent in one of `AgentsProtocol`'s recordings, for the n-th subscription to a stream.
 func recorded<Stream: RPCStream>(_: Stream.Type, in name: String, _ index: Int = 0) throws -> [Stream.Item] {
-    let url = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("AgentsProtocol/Tests/Fixtures/\(name).json")
     var requestIds: [RequestId] = []
     var items: [Stream.Item] = []
-    for entry in try XCTUnwrap(JSONValue(parsing: Data(contentsOf: url)).array) {
+    for entry in try recordedFrames(in: name) {
         let frame = try XCTUnwrap(entry["frame"])
         if entry["from"]?.string == "server" {
             for case let .chunk(id, values) in try ServerMessage.decode(frame: JSONEncoder().encode(frame))
@@ -23,6 +20,29 @@ func recorded<Stream: RPCStream>(_: Stream.Type, in name: String, _ index: Int =
     }
     XCTAssertFalse(items.isEmpty, "nothing recorded")
     return items
+}
+
+/// What the server answered to the first of these calls in a recording.
+func recordedAnswer<Call: RPCCall>(to _: Call.Type, in name: String) throws -> Call.Response {
+    var id: RequestId?
+    for entry in try recordedFrames(in: name) {
+        if entry["from"]?.string == "server" {
+            for case let .exit(answered, .success(value)) in try ServerMessage.decode(frame: JSONEncoder().encode(entry["frame"]))
+            where answered == id {
+                return try value.decode(Call.Response.self)
+            }
+        } else if id == nil, entry["frame"]?["tag"]?.string == Call.tag {
+            id = entry["frame"]?["id"]?.string.map { RequestId($0) }
+        }
+    }
+    throw CocoaError(.coderValueNotFound)
+}
+
+private func recordedFrames(in name: String) throws -> [JSONValue] {
+    let url = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("AgentsProtocol/Tests/Fixtures/\(name).json")
+    return try XCTUnwrap(JSONValue(parsing: Data(contentsOf: url)).array)
 }
 
 func item<Stream: RPCStream>(_: Stream.Type, _ text: String) throws -> Stream.Item {
@@ -92,7 +112,7 @@ extension AsyncStream where Element: Sendable {
 /// The session of the recordings `streamed-reply` and `approval`.
 let greeting = recordedSession("approval")
 
-/// The log that all recordings count in.
+/// The log that `approval` counts in, and every recording made in one go with it.
 let recordedLog: String = {
     for case let .synchronized(eventLogId?) in try! recorded(SubscribeThread.self, in: "approval") { return eventLogId }
     fatalError("the recording names no log")
@@ -112,6 +132,14 @@ extension ThreadStreamItem {
     }
 
     var isText: Bool { if case .textDelta = self { return true } else { return false } }
+}
+
+/// What the server sends to whoever has the session of these items open when it is deleted.
+func deletion(in items: [ThreadStreamItem]) throws -> ThreadStreamItem {
+    guard case let .snapshot(snapshot)? = items.first else { throw CocoaError(.coderInvalidValue) }
+    var thread = try JSONValue(encoding: snapshot.projection.thread).decode([String: JSONValue].self)
+    thread["deletedAt"] = "2026-12-30T00:00:00.000Z"
+    return .event(sequence: lastSequence(of: items) + 1, .threadUpdated(try JSONValue.object(thread).decode(AppThread.self)))
 }
 
 /// Where a client is that has taken in all of these.

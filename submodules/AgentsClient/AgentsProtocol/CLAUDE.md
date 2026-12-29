@@ -47,7 +47,10 @@ One odd row must never cost the user a whole list or session.
 - `latestVisibleMessage` in the session list is always null, so a row has no last-message text.
 - `subscribeShell` sends a second `snapshot` with no threads: it only adds repository identities to the projects. Taken
   for a new list, it would empty the screen (`ShellStreamItem.repositoryIdentities`).
-- `thread.removed` is sent for archived and for deleted sessions alike. Only `deletedAt` in the session's own stream tells.
+- `thread.removed` is sent for archived and for deleted sessions alike, and again for each later change of an archived one.
+  `getThreadTitles` tells them apart: it has the archived ones and leaves out the deleted, but also those it never knew.
+- `synchronized` of the session list has `throughSequence` after a replay: how far that went, also over changes that are not
+  for the list. It is missing after a snapshot, if there was nothing to replay, and always in a session's stream.
 - The snapshot of a session does not name its event log. The `synchronized` after it does.
 - In `thread.patched`, a missing key means "unchanged" and null means "cleared".
 - Replies stream by paragraph. A text delta's `offset` counts UTF-16 units.

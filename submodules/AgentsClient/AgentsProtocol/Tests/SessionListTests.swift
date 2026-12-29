@@ -92,6 +92,42 @@ final class SessionListTests: XCTestCase {
         XCTAssertThrowsError(try SubscribeShell.item(from: json(#"{"kind":"snapshot","snapshot":{"snapshotSequence":13}}"#)))
     }
 
+    /// The replay went over changes that are not for the list, so only `throughSequence` tells how far.
+    func testAQuietReplaySaysHowFarItWent() throws {
+        let recording = try Recording("quiet-replay")
+        let asked = try recording.request(SubscribeShell.tag, 1).payload
+        let items = try recording.items(of: SubscribeShell.self, 1)
+        guard case let .synchronized(eventLogId: nil, throughSequence: sequence?) = items.last else { return XCTFail("got \(items)") }
+        XCTAssertEqual(items.last?.sequence, sequence)
+        let resumedAt = try XCTUnwrap(asked["afterSequence"]).decode(Int.self)
+        XCTAssertGreaterThan(sequence, items.dropLast().compactMap(\.sequence).max() ?? resumedAt)
+
+        // The next one starts there and has nothing to say.
+        let next = try recording.request(SubscribeShell.tag, 2).payload
+        XCTAssertEqual(next["afterSequence"], .integer(Int64(sequence)))
+        guard case .synchronized(eventLogId: nil, throughSequence: nil) = try recording.items(of: SubscribeShell.self, 2).last else {
+            return XCTFail("expected the end of the replay")
+        }
+    }
+
+    /// The list says `thread.removed` of both sessions. The titles hold only the archived one.
+    func testTheTitlesTellAnArchivedSessionFromADeletedOne() throws {
+        let recording = try Recording("archive-and-delete")
+        var removed: [ThreadId] = []
+        for case let .threadRemoved(_, _, id) in try recording.items(of: SubscribeShell.self) where !removed.contains(id) { removed.append(id) }
+        XCTAssertEqual(removed.count, 2)
+        XCTAssertEqual(try payload(of: GetThreadTitles(threadIds: removed)), try recording.request(GetThreadTitles.tag).payload)
+        XCTAssertEqual(try recording.response(to: GetThreadTitles.self).titles, [removed[0]: "Archive me"])
+    }
+
+    /// A session that is missing here counts as deleted, so an answer that is not understood must not pass for a short one.
+    func testTitlesThatCannotBeReadAreAnError() throws {
+        for answer in [#"{"a":"A","b":5}"#, #"{"a":"A","b":null}"#, "[]", "null"] {
+            XCTAssertThrowsError(try json(answer).decode(ThreadTitles.self), answer)
+        }
+        XCTAssertEqual(try json("{}").decode(ThreadTitles.self).titles, [:])
+    }
+
     func testAnUnreadableSessionDoesNotLoseTheList() throws {
         let recording = try Recording("session-list")
         let id = try recording.request(SubscribeShell.tag, 1).id

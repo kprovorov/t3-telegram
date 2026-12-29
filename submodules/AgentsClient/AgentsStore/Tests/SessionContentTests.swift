@@ -122,15 +122,11 @@ final class SessionContentTests: StoreTestCase {
         XCTAssertEqual(rows?.map(\.item.id), ["other"])
     }
 
-    /// The only mark of a deleted session that the server sends.
-    func testADeletedSessionIsGoneWithItsDraft() async throws {
+    /// Whoever has the session open learns of its deletion from its own stream.
+    func testADeletedSessionIsGone() async throws {
         try await self.checkRemoval { store, items in
-            guard case let .snapshot(snapshot) = items[0] else { return XCTFail("no snapshot") }
-            var thread = try JSONValue(encoding: snapshot.projection.thread).decode([String: JSONValue].self)
-            thread["deletedAt"] = "2026-12-30T00:00:00.000Z"
-            let gone = try JSONValue.object(thread).decode(AppThread.self)
             let last = lastSequence(of: items)
-            let applied = try await store.apply([.event(sequence: last + 1, .threadUpdated(gone))], to: greeting)
+            let applied = try await store.apply([try deletion(in: items)], to: greeting)
             XCTAssertEqual(applied, .sessionDeleted)
 
             // The server ends the session's runs after that. They must not bring anything back.
@@ -139,12 +135,12 @@ final class SessionContentTests: StoreTestCase {
         }
     }
 
-    /// A server that deleted a session a while ago only refuses to open it.
+    /// Then it goes with its draft.
     func testASessionCanBeRemovedByHand() async throws {
-        try await self.checkRemoval { store, _ in try await store.removeSession(greeting) }
+        try await self.checkRemoval(draft: "Unsent") { store, _ in try await store.removeSession(greeting) }
     }
 
-    private func checkRemoval(_ remove: (AgentsStore, [ThreadStreamItem]) async throws -> Void) async throws {
+    private func checkRemoval(draft: String? = nil, _ remove: (AgentsStore, [ThreadStreamItem]) async throws -> Void) async throws {
         let store = try await self.openStore(with: Self.laptop)
         try await self.list([try shell("other")], in: store, from: "laptop")
         try await store.save()
@@ -153,7 +149,7 @@ final class SessionContentTests: StoreTestCase {
         let items = try recorded(SubscribeThread.self, in: "approval")
         try await self.list([try shell(greeting.thread), try shell("other")], in: store, from: "laptop")
         _ = try await store.apply(items, to: greeting)
-        try await store.setDraft("Unsent", for: greeting)
+        try await store.setDraft(draft, for: greeting)
         try await store.save()
         let watching = Watcher(try await store.content(of: greeting))
         _ = try await watching.next()

@@ -13,7 +13,7 @@ import AgentsProtocol
 struct StoreFiles {
     /// Of `list.json` and `sessions/`. Raise it when a stored type changes, also in `AgentsProtocol`: a resumed stream sends only
     /// changes, so an old file would keep lacking a new field. Files of another version are ignored and loaded anew.
-    static let cacheVersion = 1
+    static let cacheVersion = 2
 
     private struct Cached<Value: Codable>: Codable {
         let version: Int
