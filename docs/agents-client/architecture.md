@@ -21,12 +21,13 @@ Status: **accepted 2026-12-29**, for personal use first. Read from Telegram-iOS 
 |---|---|---|
 | Telegram iOS | "Licensed under GNU GPL v. 2 or later" ([telegram.org/apps](https://telegram.org/apps)). The repo itself has no top-level LICENSE file | Everything we ship in the app is GPL and its source must be public for every build we distribute |
 | T3 Code | MIT, source only | Code can be copied into the GPL app if the MIT notice is kept |
-| T3 Code trademarks | Forks and derivatives need their own branding; "T3 Code" can't be the project name; must be clearly unofficial | We can't use the T3 name or logo as our brand. A factual "works with T3 Code" is fine |
+| T3 Code trademarks | Forks and derivatives need their own branding; "T3 Code" can't be the project name; must be clearly unofficial | No T3 logo, and a clear unofficial notice. "T3" in our own name needs their OK before anything public. A factual "works with T3 Code" is fine |
 | [Telegram API terms](https://core.telegram.org/api/terms) | Own `api_id` (2.1); say the app uses the Telegram API (2.2); no "Telegram" in the title except after "Unofficial" (2.3); no official logo (2.4); keep sponsored messages in channels (3.3); no training AI on Telegram data (1.5); 10 days to fix a breach (4.2) | Needs a new name and icon, and Telegram content stays away from agents by default |
 
-**Decision: the name stays "T3 Telegram"** while this is a personal, non-commercial project that isn't distributed. The
-app and the README say it is unofficial and not affiliated with Telegram or T3 Tools, and it uses its own icon. Both
-projects' naming rules also cover free apps, so a public release needs a new name first.
+**Decision: the app is called "T3Gram"**, repo `kprovorov/t3gram`. Leaving out the word "Telegram" fits Telegram's naming
+rule. "T3" is still T3 Tools' mark, so the app and the README must say clearly that it is unofficial and not affiliated
+with Telegram or T3 Tools, and it uses its own icon. This is a personal, non-commercial project that isn't distributed.
+Check the name with T3 Tools before any public release.
 
 GPL apps on the App Store are a known legal grey area, so that also needs a decision before a public release. This is an
 engineering reading, not legal advice.
@@ -140,8 +141,8 @@ Telegram's own pushes need our Apple push credentials registered with our `api_i
 
 ### Staying in sync with upstream
 
-- Our PRs go to `kprovorov/t3-telegram`, base `master`, never to TelegramMessenger. `gh` picks the parent repo by default
-  in a fork: run `gh repo set-default kprovorov/t3-telegram` once per clone.
+- Our PRs go to `kprovorov/t3gram`, base `master`, never to TelegramMessenger. `gh` picks the parent repo by default
+  in a fork: run `gh repo set-default kprovorov/t3gram` once per clone.
 - Name the Telegram remote `telegram`, not `upstream`: T3 Code and `gh` treat `upstream` as the repo to open PRs on.
 - `master` mirrors upstream plus our commits. Merge upstream on each release, never rebase published history.
 - Edits to upstream files are limited to a short list of marked hook points. Everything else is new files.
