@@ -104,7 +104,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_every_base_module_is_read(self):
         read = AgentsImportCheck.files(self.ROOT)
-        for module in ('AgentsProtocol', 'AgentsStore'):
+        for module in ('AgentsProtocol', 'AgentsConnection', 'AgentsStore'):
             for name in ('BUILD', 'Package.swift'):
                 self.assertIn(ROOT + module + '/' + name, read)
             self.assertTrue(any(path.startswith(ROOT + module + '/Sources/') for path in read))

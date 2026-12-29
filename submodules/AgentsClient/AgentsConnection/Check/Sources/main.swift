@@ -35,7 +35,7 @@ final class Store: CredentialStore, @unchecked Sendable {
     }
 }
 
-/// The session list, and how far it goes. `AgentsStore` will keep the real one.
+/// The session list, and how far it goes. `AgentsStore` keeps the real one.
 actor SessionList {
     private(set) var cursor: StreamCursor?
     private(set) var projects: [Project] = []
