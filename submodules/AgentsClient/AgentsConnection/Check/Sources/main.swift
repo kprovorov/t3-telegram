@@ -3,7 +3,8 @@ import AgentsProtocol
 import Foundation
 
 // Pairs with a server and prints its live session list. Reads the link of `t3 pair` as the first line of its input, not as
-// an argument, which other programs could see. `check.mjs` runs it against a throwaway server; the lines after the first
+// an argument, which other programs could see. With `--allow-unencrypted` also over plain http to another machine, where
+// others on the network can read all of it. `check.mjs` runs it against a throwaway server; the lines after the first
 // are for that:
 //
 //   new <title>   starts a session in the first project, with the first model
@@ -118,7 +119,15 @@ let transport = URLSessionTransport()
 let store = Store()
 let server: PairedServer
 do {
-    server = try await link.pair(as: DeviceDescription(label: "agents-check", type: .bot), credentials: store, transport: transport)
+    server = try await link.pair(
+        as: DeviceDescription(label: "agents-check", type: .bot),
+        credentials: store,
+        allowingUnencryptedConnection: CommandLine.arguments.contains("--allow-unencrypted"),
+        transport: transport
+    )
+} catch ServerError.unencryptedConnection {
+    say("not paired: the connection would not be encrypted. Add --allow-unencrypted if you trust the network.")
+    exit(1)
 } catch {
     say("not paired: \(error)")
     exit(1)

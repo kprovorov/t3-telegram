@@ -46,6 +46,30 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(form["client_os"], "iOS")
     }
 
+    /// Whoever reads the code on the way could use it first.
+    func testSendsNothingUnencryptedUnlessAllowedTo() async throws {
+        let server = FakeServer("http://192.168.1.20:3773", clock: self.clock)
+        let device = DeviceDescription(type: .mobile)
+        do {
+            _ = try await server.link.pair(as: device, credentials: self.store, transport: server)
+            XCTFail("Paired")
+        } catch {
+            XCTAssertEqual(error as? ServerError, .unencryptedConnection)
+        }
+        XCTAssertEqual(server.now.log, [], "Not even a question about the server")
+
+        let paired = try await server.link.pair(
+            as: device, credentials: self.store, allowingUnencryptedConnection: true, transport: server, time: self.clock.source
+        )
+        XCTAssertEqual(paired.address, server.link.address)
+    }
+
+    func testNeedsNoPermissionForAServerOnThisDevice() async throws {
+        let server = FakeServer("http://127.0.0.1:3773", clock: self.clock)
+        _ = try await server.link.pair(as: DeviceDescription(type: .desktop), credentials: self.store, transport: server, time: self.clock.source)
+        XCTAssertNotNil(self.store.credentials(for: "environment-1"))
+    }
+
     func testRefusesAnExpiredCode() async {
         self.clock.advance(301)
         await self.assertPairing(fails: .credentialRejected)
@@ -108,7 +132,7 @@ final class PairingTests: XCTestCase {
     }
 
     func testEachPairingHasItsOwnKey() async throws {
-        let other = FakeServer("http://other.example", environmentId: "environment-2", clock: self.clock)
+        let other = FakeServer("https://other.example", environmentId: "environment-2", clock: self.clock)
         _ = try await self.pair()
         _ = try await other.link.pair(as: DeviceDescription(type: .mobile), credentials: self.store, transport: other, time: self.clock.source)
         let keys = try ["environment-1", "environment-2"].map { try XCTUnwrap(self.store.credentials(for: ServerId($0))).key }

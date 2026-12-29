@@ -17,6 +17,8 @@ public enum ServerError: Error, Hashable, Sendable {
     case wrongClock
     /// The credentials could not be read or saved, as in a Keychain that is still locked.
     case credentialsUnavailable
+    /// The way to the server is not encrypted, and nobody allowed that. Nothing was sent, so the pairing code is still good.
+    case unencryptedConnection
     /// The server refused for another reason, such as an error of its own.
     case refused(status: Int, reason: String?)
 }

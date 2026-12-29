@@ -61,7 +61,7 @@ final class FakeServer: Transport, CustomReflectable, @unchecked Sendable {
         let end: Date
     }
 
-    init(_ address: String = "http://desk.example:3773", environmentId: String = "environment-1", clock: TestClock) {
+    init(_ address: String = "https://desk.example:3773", environmentId: String = "environment-1", clock: TestClock) {
         self.address = address
         self.clock = clock
         self.state = State(environmentId: environmentId)

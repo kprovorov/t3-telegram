@@ -22,6 +22,23 @@ public struct ServerAddress: Hashable, Sendable, CustomStringConvertible {
         self.description = description
     }
 
+    /// Whether what is sent to the server crosses the network unencrypted: plain http, to anything but this device itself.
+    /// Others on the way can then read and change all of it: the pairing code, and later the sessions and commands. Warn
+    /// before `pair(as:credentials:allowingUnencryptedConnection:)`, which refuses such an address by default.
+    public var isExposedToNetwork: Bool {
+        // Not from the text that was given, but from what is connected to.
+        guard let url = URLComponents(string: self.description), url.scheme == "http", let host = url.host else { return false }
+        return !Self.isLoopback(host)
+    }
+
+    /// Exactly `localhost`, `127.0.0.0/8` and `::1`, in their usual form only. Others, such as `127.1`, may mean something
+    /// else to the system.
+    private static func isLoopback(_ host: String) -> Bool {
+        if ["localhost", "::1", "[::1]"].contains(host) { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts[0] == "127" && parts.allSatisfy { part in UInt8(part).map { String($0) == part } ?? false }
+    }
+
     /// `path` starts with a slash and needs no escaping.
     public func url(path: String, query: [URLQueryItem] = []) -> URL {
         var components = URLComponents(string: self.description)!

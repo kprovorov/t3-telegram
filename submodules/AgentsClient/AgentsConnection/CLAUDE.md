@@ -8,7 +8,8 @@ CryptoKit and Security only; it must never depend on `TelegramCore`, `Postbox` o
 - Test: `swift test` in this folder (macOS or Linux), or the Bazel target `AgentsConnectionTests`.
 - Check against a real server, after a change to pairing, sign-in or the socket and for a new server version:
   `node Check/check.mjs --t3 <path of the t3 binary, version 0.1.18>`. It starts a throwaway server and never touches
-  `~/.t3`. To watch a server of your own, run `swift run agents-check` and paste the link of `t3 pair`.
+  `~/.t3`. To watch a server of your own, run `swift run agents-check` and paste the link of `t3 pair`
+  (`--allow-unencrypted` for plain http to another machine).
 - The Linux build takes its crypto from `swift-crypto`, which `Package.resolved` pins. The app does not contain it: Bazel
   builds against CryptoKit.
 - On Linux, `URLSession` has no WebSocket, so the check brings its own there. Only a run on a Mac or a device covers the
@@ -17,7 +18,8 @@ CryptoKit and Security only; it must never depend on `TelegramCore`, `Postbox` o
 ## Using it
 
 1. `PairingLink(text)` reads what the user scanned or pasted; `pair(as:credentials:)` spends its code and gives the
-   `PairedServer` to remember. The credentials go to the `CredentialStore` and nowhere else.
+   `PairedServer` to remember. The credentials go to the `CredentialStore` and nowhere else. If
+   `link.address.isExposedToNetwork`, warn first, and pass `allowingUnencryptedConnection: true` only once the user agreed.
 2. Make one `ServerConnection` per server and keep it. Call `resume()` when the app comes to the front, when the network
    changed and after pairing again; call `suspend()` when it goes to the background and before removing a server. A server
    that was paired again at another address needs a new `ServerConnection`.
@@ -31,6 +33,12 @@ CryptoKit and Security only; it must never depend on `TelegramCore`, `Postbox` o
   nobody knows. Only the user, or code that checked what happened, may repeat a command.
 - **No token, ticket, pairing code or content in a log or an error.** They are `Secret`s, requests print as their method
   and path, and the errors of `URLSession` (which name the URL, and so the ticket) do not leave `URLSessionTransport`.
+- **Plain http to another machine only with the user's permission.** T3 Code supports it, for a private network or a VPN.
+  It exposes more than the pairing code, which others could use first: the content of the sessions and the commands can
+  be read and changed on the way for as long as the server is used. `ProofKey` protects only the token, not what is sent
+  with it. `pair` sends nothing without the permission; this device itself (`localhost`, `127.0.0.0/8`, `::1`) needs none.
+- **No redirect is ever followed.** It could take a code, token or ticket from https to http or to another host. The 3xx
+  counts as a refusal.
 - **Only the server's own word ends a pairing.** `needsPairing` follows a refusal of the credentials, or that there are
   none that could ever be read. A locked Keychain, a wrong clock, another server at the address or no answer are all `offline`, and are retried.
 - `FakeServer` in the tests checks proofs, codes, tokens and tickets by itself, not with the code under test. Time stands

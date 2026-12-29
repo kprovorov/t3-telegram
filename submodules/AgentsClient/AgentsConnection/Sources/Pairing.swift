@@ -29,15 +29,33 @@ extension PairingLink {
     /// Spends the code for a session of this device, bound to a new key, and saves its credentials. Pairing with a server
     /// again replaces them; call `resume()` on its `ServerConnection` then. Throws `ServerError` and
     /// `CancellationError`.
+    ///
+    /// Sends nothing to an address that `isExposedToNetwork`, and throws `unencryptedConnection`, unless
+    /// `allowingUnencryptedConnection`. Set that only after the user was warned and agreed: anybody on the network could
+    /// take the code and pair a device of their own with it.
     public func pair(
         as device: DeviceDescription,
         credentials: CredentialStore,
+        allowingUnencryptedConnection: Bool = false,
         transport: Transport = URLSessionTransport()
     ) async throws -> PairedServer {
-        try await self.pair(as: device, credentials: credentials, transport: transport, time: TimeSource())
+        try await self.pair(
+            as: device,
+            credentials: credentials,
+            allowingUnencryptedConnection: allowingUnencryptedConnection,
+            transport: transport,
+            time: TimeSource()
+        )
     }
 
-    func pair(as device: DeviceDescription, credentials store: CredentialStore, transport: Transport, time: TimeSource) async throws -> PairedServer {
+    func pair(
+        as device: DeviceDescription,
+        credentials store: CredentialStore,
+        allowingUnencryptedConnection: Bool = false,
+        transport: Transport,
+        time: TimeSource
+    ) async throws -> PairedServer {
+        guard allowingUnencryptedConnection || !self.address.isExposedToNetwork else { throw ServerError.unencryptedConnection }
         let api = ServerAPI(address: self.address, transport: transport, time: time)
         let environment = try await api.environment()
         let server = PairedServer(id: ServerId(environment.environmentId), label: environment.label, address: self.address)

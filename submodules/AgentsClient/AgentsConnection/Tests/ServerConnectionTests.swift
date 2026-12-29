@@ -433,7 +433,7 @@ final class ServerConnectionTests: XCTestCase {
     // MARK: Several servers
 
     func testServersDoNotAffectEachOther() async throws {
-        let other = FakeServer("http://other.example:3773", environmentId: "environment-2", clock: self.clock)
+        let other = FakeServer("https://other.example:3773", environmentId: "environment-2", clock: self.clock)
         let (first, socket) = try await self.connected()
         let second = try await self.paired(with: other)
         await second.resume()
