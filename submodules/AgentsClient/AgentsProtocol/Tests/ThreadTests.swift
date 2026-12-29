@@ -191,6 +191,22 @@ final class ThreadTests: XCTestCase {
         XCTAssertNil(delta.applied(to: "abcd"))
     }
 
+    /// Where the server leaves a time out, it is the one before it.
+    func testAPieceSaysWhenItsTextChanged() throws {
+        let times = { (fields: String) -> [Date] in
+            let item = try SubscribeThread.item(from: json("""
+            {"kind":"text-delta","sequence":4,"target":"message","id":"m","offset":3,"chunk":"!",\(fields)}
+            """))
+            guard case let .textDelta(delta) = item else { return [] }
+            return [delta.occurredAt, delta.updatedAt, delta.mirrorUpdatedAt]
+        }
+        let (one, two, three) = ("2026-12-29T20:30:03.000Z", "2026-12-29T20:30:02.000Z", "2026-12-29T20:30:01.000Z")
+        let dates = try [one, two, three].map { try JSONValue.string($0).decode(Date.self) }
+        XCTAssertEqual(try times(#""occurredAt":"\#(one)""#), [dates[0], dates[0], dates[0]])
+        XCTAssertEqual(try times(#""occurredAt":"\#(one)","updatedAt":"\#(two)""#), [dates[0], dates[1], dates[1]])
+        XCTAssertEqual(try times(#""occurredAt":"\#(one)","updatedAt":"\#(two)","mirrorUpdatedAt":"\#(three)""#), dates)
+    }
+
     func testTheAgentsWorkIsShown() throws {
         let items = try self.turnItems("streamed-reply")
         let commands = items.compactMap { item -> TurnItem.CommandExecution? in
@@ -330,5 +346,62 @@ final class ThreadTests: XCTestCase {
         XCTAssertEqual(raw["height"], .integer(3))
         guard case .unknown("command_execution", _) = rows[1].content else { return XCTFail("got \(rows[1])") }
         guard case .reasoning = rows[2].content else { return XCTFail("got \(rows[2])") }
+    }
+
+    // MARK: Keeping a session
+
+    func testWhatASessionHoldsReadsBackAsItWas() throws {
+        func assertKept<T: Codable & Equatable>(_ value: T) throws {
+            XCTAssertEqual(try JSONValue(parsing: JSONValue.data(encoding: value)).decode(T.self), value)
+        }
+        for name in self.recordings {
+            for event in try self.events(name) {
+                switch event {
+                case let .threadUpdated(thread): try assertKept(thread)
+                case let .runUpdated(run): try assertKept(run)
+                case let .messageUpdated(message): try assertKept(message)
+                case let .turnItemUpdated(item): try assertKept(item)
+                case let .planUpdated(plan): try assertKept(plan)
+                case let .runtimeRequestUpdated(request): try assertKept(request)
+                case let .checkpointCaptured(checkpoint): try assertKept(checkpoint)
+                case .unknown: break
+                }
+            }
+        }
+    }
+
+    /// Most types do not occur in the recordings. The last one stands for those the app cannot read.
+    func testEveryTypeOfTurnItemReadsBackAsItWas() throws {
+        let contents = [
+            #""type":"user_message","messageId":"m","text":"Hi","attachments":[],"inputIntent":"queued_turn""#,
+            #""type":"assistant_message","messageId":"m","text":"Hi","streaming":true"#,
+            #""type":"reasoning","text":"Hm","streaming":false"#,
+            #""type":"proposed_plan","planId":"p","markdown":"Plan","streaming":true"#,
+            #""type":"todo_list","planId":"p","steps":[{"id":"s","text":"Do","status":"pending"}]"#,
+            #""type":"command_execution","input":"ls","output":"a","exitCode":1"#,
+            #""type":"file_change","fileName":"a","operation":"edit","additions":1,"deletions":2,"diffStr":"+""#,
+            #""type":"file_search","pattern":"a","results":[{"fileName":"a","line":1}]"#,
+            #""type":"web_search","patterns":["a"],"results":[{"title":"A","url":"https://example.com"}]"#,
+            #""type":"dynamic_tool","toolName":"t","input":{"a":[1,null]},"output":1.5"#,
+            #""type":"subagent","childThreadId":"t","prompt":"Do","result":"Done""#,
+            #""type":"approval_request","requestId":"r","requestKind":"command","prompt":"ls","options":[{"decision":"accept","label":"Yes"}]"#,
+            #""type":"user_input_request","requestId":"r","questions":[{"id":"q","header":"H","question":"Q?","options":[{"label":"A","description":"a"}]}]"#,
+            #""type":"checkpoint","checkpointId":"c","files":[{"path":"a","kind":"modified","additions":1,"deletions":0}]"#,
+            #""type":"run_interrupt_request","message":"Stop""#,
+            #""type":"run_interrupt_result","message":"Stopped""#,
+            #""type":"notification","summary":"S","detail":"D""#,
+            #""type":"system_notice","message":"M","level":"info""#,
+            #""type":"error","failure":{"class":"usage_limit","message":"M","resetAt":"2026-12-29T20:30:58.519Z"}"#,
+            #""type":"compaction","summary":"S""#,
+            #""type":"levitation","height":3"#,
+        ]
+        for content in contents {
+            let item = try json("""
+            {"id":"i","runId":"r","ordinal":1,"status":"running","title":"T","startedAt":"2026-12-29T20:30:58.519Z",
+             "completedAt":null,"updatedAt":"2026-12-29T20:30:59.001Z",\(content)}
+            """).decode(TurnItem.self)
+            if case let .unknown(type, _) = item.content { XCTAssertEqual(type, "levitation") }
+            XCTAssertEqual(try JSONValue(encoding: item).decode(TurnItem.self), item)
+        }
     }
 }

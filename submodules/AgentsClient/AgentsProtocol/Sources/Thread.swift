@@ -93,7 +93,7 @@ public struct ThreadProjection: Decodable, Sendable {
 }
 
 /// A session's own settings. Its state is in `runs`.
-public struct AppThread: Decodable, Hashable, Sendable {
+public struct AppThread: Codable, Hashable, Sendable {
     public let id: ThreadId
     public let projectId: ProjectId
     public let title: String
@@ -110,7 +110,7 @@ public struct AppThread: Decodable, Hashable, Sendable {
 }
 
 /// One turn: a message to the agent and all it does until it is done.
-public struct Run: Decodable, Hashable, Sendable {
+public struct Run: Codable, Hashable, Sendable {
     /// Also the status of a session, which is that of its latest run. Only a session can be `idle`.
     public enum Status: String, Sendable {
         case idle
@@ -139,7 +139,7 @@ public struct Run: Decodable, Hashable, Sendable {
 }
 
 /// What the user or the agent said.
-public struct Message: Decodable, Hashable, Sendable {
+public struct Message: Codable, Hashable, Sendable {
     public enum Role: String, Sendable {
         case user
         case assistant
@@ -153,7 +153,7 @@ public struct Message: Decodable, Hashable, Sendable {
     @Readable public var attachments: [Attachment]
     public var streaming: Bool
     public let createdAt: Date
-    public let updatedAt: Date
+    public var updatedAt: Date
 }
 
 /// A file already uploaded to the server.
@@ -169,7 +169,7 @@ public struct Attachment: Codable, Hashable, Sendable {
 }
 
 /// A plan the agent wrote, for approval (`proposed_plan`) or as its own to-do list (`todo_list`).
-public struct Plan: Decodable, Hashable, Sendable {
+public struct Plan: Codable, Hashable, Sendable {
     public enum Kind: String, Sendable {
         case proposedPlan = "proposed_plan"
         case todoList = "todo_list"
@@ -192,7 +192,7 @@ public struct Plan: Decodable, Hashable, Sendable {
     public let steps: [PlanStep]?
 }
 
-public struct PlanStep: Decodable, Hashable, Sendable {
+public struct PlanStep: Codable, Hashable, Sendable {
     public enum Status: String, Sendable {
         case pending
         case running
@@ -205,7 +205,7 @@ public struct PlanStep: Decodable, Hashable, Sendable {
 }
 
 /// Something the agent waits for the user to decide or to answer. Answer it with `RespondToRequest`.
-public struct RuntimeRequest: Decodable, Hashable, Sendable {
+public struct RuntimeRequest: Codable, Hashable, Sendable {
     public enum Kind: String, Sendable {
         case command
         case fileRead = "file-read"
@@ -224,7 +224,7 @@ public struct RuntimeRequest: Decodable, Hashable, Sendable {
         case cancelled
     }
 
-    public struct ResponseCapability: Decodable, Hashable, Sendable {
+    public struct ResponseCapability: Codable, Hashable, Sendable {
         public enum Kind: String, Sendable {
             case live
             case message
@@ -256,7 +256,7 @@ public enum ApprovalDecision: String, Codable, Sendable {
 }
 
 /// The files as they were after a run.
-public struct Checkpoint: Decodable, Hashable, Sendable {
+public struct Checkpoint: Codable, Hashable, Sendable {
     public enum Status: String, Sendable {
         case ready
         case missing
@@ -274,7 +274,7 @@ public struct Checkpoint: Decodable, Hashable, Sendable {
     public let capturedAt: Date
 }
 
-public struct FileSummary: Decodable, Hashable, Sendable {
+public struct FileSummary: Codable, Hashable, Sendable {
     public let path: String
     /// Such as `modified`.
     public let kind: String
@@ -343,6 +343,10 @@ public struct TextDelta: Decodable, Hashable, Sendable {
     /// The text is complete with this piece.
     public let isLast: Bool
     public let occurredAt: Date
+    /// When the text itself changed, a little before `occurredAt`. A snapshot has this as the target's `updatedAt`.
+    public let updatedAt: Date
+    /// The same of the turn item that grows with it.
+    public let mirrorUpdatedAt: Date
 
     /// The text with this piece added, or nil if something is missing in between. Subscribe again then.
     public func applied(to text: String) -> String? {
@@ -350,7 +354,7 @@ public struct TextDelta: Decodable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sequence, target, id, mirrorItemId, offset, chunk, done, occurredAt
+        case sequence, target, id, mirrorItemId, offset, chunk, done, occurredAt, updatedAt, mirrorUpdatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -368,5 +372,7 @@ public struct TextDelta: Decodable, Hashable, Sendable {
         self.chunk = try container.decode(String.self, forKey: .chunk)
         self.isLast = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
         self.occurredAt = try container.decode(Date.self, forKey: .occurredAt)
+        self.updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? self.occurredAt
+        self.mirrorUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .mirrorUpdatedAt) ?? self.updatedAt
     }
 }

@@ -17,6 +17,15 @@ swift_library(
     ],
 )
 
+# Also for the tests of the modules built on this one.
+filegroup(
+    name = "Recordings",
+    srcs = glob(["Tests/Fixtures/**"]),
+    visibility = [
+        "//submodules/AgentsClient:__subpackages__",
+    ],
+)
+
 # Host (macOS) test. `swift test` in this folder runs the same tests, on Linux too.
 # Run with `./build-input/bazel-9.2.0-darwin-arm64 test //submodules/AgentsClient/AgentsProtocol:AgentsProtocolTests`.
 swift_test(
@@ -28,7 +37,7 @@ swift_test(
         "-warnings-as-errors",
     ],
     # The tests read the recordings (`#filePath` resolves in the runfiles).
-    data = glob(["Tests/Fixtures/**"]),
+    data = [":Recordings"],
     deps = [
         ":AgentsProtocol",
     ],

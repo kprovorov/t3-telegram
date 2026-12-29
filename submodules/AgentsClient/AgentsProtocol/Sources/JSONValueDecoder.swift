@@ -29,6 +29,11 @@ struct JSONValueDecoder: Decoder {
             guard let date = self.value.string.flatMap(WireDate.parse) else { throw self.mismatch(type) }
             return date as! T
         }
+        // As `JSONEncoder` writes it. The type's own decoding expects an object.
+        if type == URL.self {
+            guard let url = self.value.string.flatMap(URL.init(string:)) else { throw self.mismatch(type) }
+            return url as! T
+        }
         return try T(from: self)
     }
 

@@ -123,7 +123,7 @@ public struct Project: Codable, Hashable, Sendable {
     public let title: String
     /// The folder on the server, to pass as `cwd`.
     public let workspaceRoot: String
-    public let repositoryIdentity: JSONValue?
+    public var repositoryIdentity: JSONValue?
     public let defaultModelSelection: ModelSelection?
     public let pinnedAt: Date?
     public let archivedAt: Date?

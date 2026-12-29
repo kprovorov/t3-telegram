@@ -16,6 +16,7 @@ from BuildConfiguration import CodesigningSource, GitCodesigningSource, Director
 import RemoteBuild
 import TartBuild
 import GenerateProfiles
+import AgentsImportCheck
 import ICUImportCheck
 import JSCImportCheck
 import PostboxImportCheck
@@ -627,6 +628,8 @@ def build(bazel, arguments):
         sys.exit(1)
     if QuickJSImportCheck.run(os.getcwd()) != 0:
         sys.exit(1)
+    if AgentsImportCheck.run(os.getcwd()) != 0:
+        sys.exit(1)
 
     bazel_command_line = BazelCommandLine(
         bazel=bazel,
@@ -740,6 +743,8 @@ def test(bazel, arguments):
     if PostboxImportCheck.run(os.getcwd()) != 0:
         sys.exit(1)
     if QuickJSImportCheck.run(os.getcwd()) != 0:
+        sys.exit(1)
+    if AgentsImportCheck.run(os.getcwd()) != 0:
         sys.exit(1)
 
     bazel_command_line = BazelCommandLine(
