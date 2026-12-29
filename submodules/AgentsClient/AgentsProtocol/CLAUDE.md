@@ -1,0 +1,46 @@
+# AgentsProtocol
+
+T3 Code's wire protocol in Swift: the RPC envelope and the types v1 of the agent sessions uses. No networking and no UI.
+Foundation only; it must never depend on `TelegramCore`, `Postbox` or `MtProtoKit`. Overall design:
+[`docs/agents-client/architecture.md`](../../../docs/agents-client/architecture.md).
+
+- Test: `swift test` in this folder (macOS or Linux), or the Bazel target `AgentsProtocolTests`.
+- The source of truth is `packages/contracts/src` of github.com/pingdotgg/t3code at the pinned version (MIT, notice in
+  `LICENSE-T3Code`).
+
+## Recordings
+
+`Tests/Fixtures/` is real traffic of T3 Code 0.1.18, one frame per line. Record it again with
+
+    node Recorder/record.mjs --t3 <path of the t3 binary, version 0.1.18>
+
+It takes about 20 seconds. The script starts its own server with a temporary home and port and a scripted agent
+(`fake-agent.mjs`, no model and no account), and never touches `~/.t3`. This repo is public: the script replaces tokens,
+ids and paths, and fails if any are left. Read the diff before you commit it anyway.
+
+To move to a new server version, change `PINNED_VERSION` in the script, record, and see which tests fail. Tests must not
+depend on how frames happen to be grouped or timed: record twice.
+
+## Decoding rules
+
+- Unknown fields are ignored. An unknown item, event or enum value becomes `unknown` and keeps its JSON; so does a known
+  turn item that does not fit its type. One odd row must never cost the whole session.
+- An `Open<…>` holds a value of an enum that the server may extend.
+- Decoding a snapshot of 4 MB takes most of a second. Do it off the main thread.
+
+## What the server does that its types do not say (0.1.18)
+
+- A frame is one message or an array of them. A stream sends nothing more until its last `Chunk` gets an `Ack`
+  (the server offers a window of 4 to clients that connect with `ackWindow=`; we do not ask for it).
+- A stream we interrupt ends with an `Exit` failure whose cause is `Interrupt`. An unknown method is an `Exit` with a
+  `Die`, not a `Defect`.
+- `latestVisibleMessage` in the session list is always null, so a row has no last-message text.
+- `subscribeShell` sends a second `snapshot` with no threads: it only adds repository identities to the projects. Taken
+  for a new list, it would empty the screen (`ShellStreamItem.repositoryIdentities`).
+- In `thread.patched`, a missing key means "unchanged" and null means "cleared".
+- Replies stream by paragraph. A text delta's `offset` counts UTF-16 units.
+- A command's output is left out of the stream (`outputOmitted`); reading it takes `getTurnItem`, not typed yet.
+- A message sent with `start_immediately` to a busy agent is queued.
+- An approval answered before its card was stored leaves the card `waiting` for ever. The runtime request's status is
+  the truth.
+- Long sessions can be opened in bounded pages (`acceptBoundedSnapshot`, `historyCursor`). Not typed yet.

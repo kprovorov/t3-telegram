@@ -1,0 +1,100 @@
+import XCTest
+import AgentsProtocol
+
+final class SessionListTests: XCTestCase {
+    func testSubscribingMatchesTheRecordedRequest() throws {
+        let recorded = try Recording("session-list").request(SubscribeShell.tag).payload
+        XCTAssertEqual(try payload(of: SubscribeShell()), recorded)
+    }
+
+    func testResumingSendsTheCursorWithItsLog() throws {
+        let payload = try payload(of: SubscribeShell(after: StreamCursor(sequence: 5, eventLogId: "log")))
+        XCTAssertEqual(payload["afterSequence"], .integer(5))
+        XCTAssertEqual(payload["eventLogId"], "log")
+    }
+
+    func testNothingInTheRecordingIsUnknown() throws {
+        for case let .unknown(kind, _) in try Recording("session-list").items(of: SubscribeShell.self) {
+            XCTFail("unknown item \(kind)")
+        }
+    }
+
+    func testASnapshotListsSessionsAndProjects() throws {
+        let items = try Recording("session-list").items(of: SubscribeShell.self, 1)
+        guard case let .snapshot(snapshot) = items.first else { return XCTFail("expected a snapshot") }
+        XCTAssertEqual(snapshot.projects.map(\.title), ["Sample project"])
+        XCTAssertEqual(snapshot.threads.map(\.title), ["Explain the greeting", "Wait"])
+        XCTAssertEqual(snapshot.threads.map(\.status), [.known(.completed), .known(.interrupted)])
+        let thread = try XCTUnwrap(snapshot.threads.first)
+        XCTAssertEqual(thread.projectId, snapshot.projects[0].id)
+        XCTAssertEqual(thread.branch, "main")
+        XCTAssertEqual(thread.modelSelection.instanceId, "scriptedAgent")
+        XCTAssertEqual(thread.runtimeMode.known, .approvalRequired)
+        XCTAssertNil(thread.pendingRuntimeRequest)
+        XCTAssertNil(thread.archivedAt)
+    }
+
+    /// The server sends project details in a second snapshot, which holds no sessions. Taking it for a new list would
+    /// empty the chat list.
+    func testTheSecondSnapshotIsNotAList() throws {
+        let items = try Recording("session-list").items(of: SubscribeShell.self, 1)
+        XCTAssertEqual(items.count, 3)
+        guard case let .repositoryIdentities(projects) = items[1] else { return XCTFail("expected identities") }
+        XCTAssertEqual(projects.map(\.title), ["Sample project"])
+        guard case .synchronized = items[2] else { return XCTFail("expected the end of the snapshot") }
+    }
+
+    /// Follows the list live, from the first item of the recording to the last, and compares it with the list the server
+    /// sent afterwards.
+    func testUpdatesAndPatchesAddUpToTheNextSnapshot() throws {
+        let recording = try Recording("session-list")
+        var threads: [ThreadId: ThreadShell] = [:]
+        var sawApproval = false
+        for item in try recording.items(of: SubscribeShell.self) {
+            switch item {
+            case let .threadUpdated(_, _, thread):
+                threads[thread.id] = thread
+            case let .threadPatched(_, _, id, patch):
+                threads[id] = try patch.applied(to: XCTUnwrap(threads[id]))
+                sawApproval = sawApproval || threads[id]?.pendingRuntimeRequest?.kind.known == .fileChange
+            default:
+                break
+            }
+        }
+        XCTAssertTrue(sawApproval)
+        guard case let .snapshot(snapshot) = try recording.items(of: SubscribeShell.self, 1).first else {
+            return XCTFail("expected a snapshot")
+        }
+        XCTAssertEqual(threads, Dictionary(uniqueKeysWithValues: snapshot.threads.map { ($0.id, $0) }))
+    }
+
+    func testAPatchTellsNullFromAbsent() throws {
+        guard case let .snapshot(snapshot) = try Recording("session-list").items(of: SubscribeShell.self, 1).first else {
+            return XCTFail("expected a snapshot")
+        }
+        let thread = snapshot.threads[0]
+        let untouched = try json("{}").decode(ThreadShellPatch.self).applied(to: thread)
+        XCTAssertEqual(untouched, thread)
+        let patched = try json(#"{"branch":null,"title":"New","newerField":1}"#).decode(ThreadShellPatch.self).applied(to: thread)
+        XCTAssertNil(patched.branch)
+        XCTAssertEqual(patched.title, "New")
+        XCTAssertEqual(patched.updatedAt, thread.updatedAt)
+    }
+
+    func testAnUnknownItemStillMovesTheCursor() throws {
+        let item = try SubscribeShell.item(from: json(#"{"kind":"thread.levitated","sequence":9}"#))
+        guard case .unknown("thread.levitated", sequence: 9) = item else { return XCTFail("got \(item)") }
+        XCTAssertEqual(item.sequence, 9)
+    }
+
+    func testAnUnknownStatusDoesNotLoseTheSession() throws {
+        let items = try Recording("session-list").items(of: SubscribeShell.self, 1)
+        guard case let .snapshot(snapshot) = items.first else { return XCTFail("expected a snapshot") }
+        let patch = try json(#"{"status":"levitating"}"#).decode(ThreadShellPatch.self)
+        XCTAssertEqual(try patch.applied(to: snapshot.threads[0]).status, .unknown("levitating"))
+    }
+}
+
+func payload<Request: RPCRequest>(of request: Request) throws -> JSONValue {
+    try XCTUnwrap(json(ClientMessage.request(id: "1", request))["payload"])
+}
