@@ -142,6 +142,7 @@ Telegram's own pushes need our Apple push credentials registered with our `api_i
 
 - Our PRs go to `kprovorov/t3-telegram`, base `master`, never to TelegramMessenger. `gh` picks the parent repo by default
   in a fork: run `gh repo set-default kprovorov/t3-telegram` once per clone.
+- Name the Telegram remote `telegram`, not `upstream`: T3 Code and `gh` treat `upstream` as the repo to open PRs on.
 - `master` mirrors upstream plus our commits. Merge upstream on each release, never rebase published history.
 - Edits to upstream files are limited to a short list of marked hook points. Everything else is new files.
 
